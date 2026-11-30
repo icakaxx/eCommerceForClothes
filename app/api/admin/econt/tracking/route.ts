@@ -17,6 +17,7 @@ import {
   type RangePreset,
 } from '@/lib/econt/tracking-dashboard';
 import { buildProductGroups } from '@/lib/econt/tracking-product-groups';
+import { enrichOrderItemRowsWithVariantDetails } from '@/lib/enrich-order-item-variants';
 
 async function productGroupsForView(
   view: Array<{
@@ -45,9 +46,13 @@ async function productGroupsForView(
   if (orderIds.size === 0) return [];
   const { data: items } = await supabaseAdmin
     .from('order_items')
-    .select('orderid, quantity, price, products(name), product_variants(product_variant_property_values(value, properties(name)))')
+    .select(
+      'orderid, quantity, price, productvariantid, products(name), product_variants(product_variant_property_values(value, properties(name)))'
+    )
     .in('orderid', [...orderIds]);
-  return buildProductGroups(items ?? [], links);
+  const rows = items ?? [];
+  await enrichOrderItemRowsWithVariantDetails(supabaseAdmin, rows);
+  return buildProductGroups(rows, links);
 }
 
 export async function GET(request: NextRequest) {

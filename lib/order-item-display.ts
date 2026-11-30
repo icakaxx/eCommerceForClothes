@@ -1,12 +1,17 @@
+import { isSizePropertyKey } from '@/lib/variant-stock';
+
+type PropertyNameRow = { name?: string | null; Name?: string | null };
+
 type PropertyValueRow = {
   value?: string | null;
-  properties?: { name?: string | null } | Array<{ name?: string | null }> | null;
+  properties?: PropertyNameRow | Array<PropertyNameRow> | null;
+  Property?: PropertyNameRow | Array<PropertyNameRow> | null;
 };
 
 function propertyNameFromRow(pvv: PropertyValueRow): string {
-  const props = pvv.properties;
-  if (Array.isArray(props)) return (props[0]?.name ?? '').trim();
-  return (props?.name ?? '').trim();
+  const props = pvv.properties ?? pvv.Property;
+  if (Array.isArray(props)) return (props[0]?.name ?? props[0]?.Name ?? '').trim();
+  return (props?.name ?? props?.Name ?? '').trim();
 }
 
 function normalizeVariantJoin(variantJoin: unknown): PropertyValueRow[] {
@@ -37,7 +42,7 @@ export function variantDisplayFromOrderItem(item: {
     if (!name || !value) continue;
     properties[name] = value;
     const lower = name.toLowerCase();
-    if (lower.includes('size') || lower.includes('размер')) size = value;
+    if (isSizePropertyKey(lower, name)) size = value;
     else if (lower.includes('color') || lower.includes('colour') || lower.includes('цвят')) color = value;
   }
 
@@ -53,7 +58,7 @@ export function formatOrderItemVariantSuffix(display: OrderItemVariantDisplay): 
   const used = new Set(
     Object.keys(display.properties).filter((k) => {
       const l = k.toLowerCase();
-      return l.includes('size') || l.includes('размер') || l.includes('color') || l.includes('цвят');
+      return isSizePropertyKey(l, k) || l.includes('color') || l.includes('цвят');
     })
   );
 

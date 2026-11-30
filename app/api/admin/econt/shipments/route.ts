@@ -12,6 +12,7 @@ import {
   orderIdsForProductName,
   orderIdsForProductTypeName,
 } from '@/lib/econt/shipment-product-filter';
+import { enrichOrdersWithVariantDetails } from '@/lib/enrich-order-item-variants';
 
 function labelState(shipment: Record<string, unknown> | null | undefined) {
   if (!shipment) return 'without_label';
@@ -92,6 +93,7 @@ export async function GET(request: NextRequest) {
           )
           .in('orderid', orderIds);
         orders = data ?? [];
+        await enrichOrdersWithVariantDetails(supabaseAdmin, orders);
       }
       const shipmentByOrder = new Map((shipmentsWithNumbers ?? []).map((s) => [s.order_id, s]));
       const productLinks = orders
@@ -223,6 +225,7 @@ export async function GET(request: NextRequest) {
       }
       const byId = new Map((orderRows ?? []).map((order) => [String(order.orderid), order]));
       orders = pageIds.map((id) => byId.get(id)).filter(Boolean) as Record<string, unknown>[];
+      await enrichOrdersWithVariantDetails(supabaseAdmin, orders);
     }
 
   const rows = orders.map((order) => {
