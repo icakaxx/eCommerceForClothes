@@ -391,11 +391,12 @@ export default function CheckoutPage() {
           floor: formData.floor,
           apartment: formData.apartment,
         },
-        items: items.map(item => ({
+        items: items.map((item) => ({
           id: item.id,
           quantity: item.quantity,
           size: item.size,
-          price: item.price
+          price: item.price,
+          propertyValues: item.propertyValues,
         })),
         totals: {
           subtotal: totalPrice,

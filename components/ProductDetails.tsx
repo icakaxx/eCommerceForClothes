@@ -455,6 +455,10 @@ export default function ProductDetails({ product, superPromo, onVariantChange, h
       });
     }
 
+    if (variants.length > 0 && !selectedVariant?.productvariantid) {
+      return;
+    }
+
     // Add item to cart
     addItem({
       id: selectedVariant?.productvariantid || product.id,
@@ -463,7 +467,7 @@ export default function ProductDetails({ product, superPromo, onVariantChange, h
       model: product.model,
       type: product.type,
       color: product.color,
-      size: selectedVariant ? selectedOptions['Size'] || selectedOptions['size'] || product.size : product.size,
+      size: selectedSizeValue || selectedOptions['Size'] || selectedOptions['size'] || product.size,
       price: currentPrice,
       quantity: 1, // Default to 1, user can adjust in cart
       imageUrl: selectedVariant?.imageurl || product.images?.[0] || '/image.png',

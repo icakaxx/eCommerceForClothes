@@ -82,6 +82,12 @@ This guide will walk you through deploying the eCommerce store to Vercel with Su
      - `customers`
      - `discounts`
      - `order_items`
+
+     After pulling changes that show variant size on admin shipments, run in Supabase SQL:
+
+     ```sql
+     ALTER TABLE public.order_items ADD COLUMN IF NOT EXISTS selected_size text;
+     ```
      - `orders`
      - `product_images`
      - `product_property_values`

@@ -1,8 +1,12 @@
 export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { getVariantCheckoutPrice } from '@/lib/product-promo';
 import { getActiveSuperPromoPriceMap } from '@/lib/super-promo';
+import {
+  type CheckoutLineInput,
+  resolveCheckoutLineItem,
+  resolveCheckoutLineVariantId,
+} from '@/lib/resolve-checkout-line-item';
 import { sendCustomerOrderEmail, sendAdminOrderEmail } from '@/lib/email';
 import { buildOrderEmailItems } from '@/lib/order-email-items';
 import { supabaseAdmin } from '@/lib/supabase/admin';
@@ -36,12 +40,7 @@ interface OrderData {
     floor?: string;
     apartment?: string;
   };
-  items: Array<{
-    id: string | number;
-    quantity: number;
-    size?: string;
-    price?: number;
-  }>;
+  items: Array<CheckoutLineInput>;
   totals: {
     subtotal: number;
     discount?: number;
@@ -63,15 +62,9 @@ async function validateStock(items: OrderData['items']): Promise<{ valid: boolea
 
   for (const item of items) {
     try {
-      // Check if item.id is a variant ID (UUID string with length > 10)
-      // This matches the logic in createOrder function
-      const isVariantId = item.id && typeof item.id === 'string' && item.id.length > 10;
-      
-      if (isVariantId) {
-        // This is a variant - use item.id directly as the variant ID
-        const variantId = item.id;
+      const variantId = await resolveCheckoutLineVariantId(supabase, item);
 
-        // Get variant data including trackquantity and quantity
+      if (variantId) {
         const { data: variant, error } = await supabase
           .from('product_variants')
           .select('quantity, trackquantity, isvisible')
@@ -80,28 +73,26 @@ async function validateStock(items: OrderData['items']): Promise<{ valid: boolea
 
         if (error || !variant) {
           logger.error('Error checking variant stock', error);
-          // If variant not found, assume insufficient stock
-          insufficientStock.push({ 
-            id: item.id, 
-            variantId: variantId,
-            requested: item.quantity, 
+          insufficientStock.push({
+            id: item.id,
+            variantId,
+            requested: item.quantity,
             available: 0,
-            reason: 'Variant not found'
+            reason: 'Variant not found',
           });
           continue;
         }
 
-        // Only check stock if trackquantity is enabled and variant is visible
         if ((variant as any).trackquantity !== false && (variant as any).isvisible !== false) {
           const availableQuantity = (variant as any).quantity || 0;
-          
+
           if (availableQuantity < item.quantity) {
             insufficientStock.push({
               id: item.id,
-              variantId: variantId,
+              variantId,
               requested: item.quantity,
               available: availableQuantity,
-              reason: 'Insufficient stock'
+              reason: 'Insufficient stock',
             });
           }
         }
@@ -128,51 +119,43 @@ async function reduceStock(items: OrderData['items']): Promise<void> {
   const supabase = supabaseAdmin;
   for (const item of items) {
     try {
-      // Check if item.id is a variant ID (UUID string with length > 10)
-      // This matches the logic in createOrder function
-      const isVariantId = item.id && typeof item.id === 'string' && item.id.length > 10;
-      
-      if (isVariantId) {
-        // This is a variant - use item.id directly as the variant ID
-        const variantId = item.id;
+      const variantId = await resolveCheckoutLineVariantId(supabase, item);
 
-        // Get current variant data including trackquantity flag
-        const { data: variant, error: fetchError } = await supabase
+      if (!variantId) continue;
+
+      const { data: variant, error: fetchError } = await supabase
+        .from('product_variants')
+        .select('quantity, trackquantity, productvariantid')
+        .eq('productvariantid', variantId)
+        .single();
+
+      if (fetchError) {
+        logger.error('Error fetching variant for stock reduction', fetchError);
+        throw new Error('Failed to fetch variant for stock reduction');
+      }
+
+      if (!variant) {
+        logger.error('Variant not found for stock reduction');
+        throw new Error('Variant not found for stock reduction');
+      }
+
+      const trackQuantity = variant.trackquantity !== false && variant.trackquantity !== null;
+
+      if (trackQuantity) {
+        const currentQuantity = Number(variant.quantity) || 0;
+        const newQuantity = Math.max(0, currentQuantity - item.quantity);
+
+        const { error: updateError } = await supabase
           .from('product_variants')
-          .select('quantity, trackquantity, productvariantid')
-          .eq('productvariantid', variantId)
-          .single();
+          .update({
+            quantity: newQuantity,
+            updatedat: new Date().toISOString(),
+          })
+          .eq('productvariantid', variantId);
 
-        if (fetchError) {
-          logger.error('Error fetching variant for stock reduction', fetchError);
-          throw new Error('Failed to fetch variant for stock reduction');
-        }
-
-        if (!variant) {
-          logger.error('Variant not found for stock reduction');
-          throw new Error('Variant not found for stock reduction');
-        }
-
-        // Only reduce stock if trackquantity is enabled (default is true, so check for explicit false)
-        const trackQuantity = variant.trackquantity !== false && variant.trackquantity !== null;
-        
-        if (trackQuantity) {
-          const currentQuantity = Number(variant.quantity) || 0;
-          const newQuantity = Math.max(0, currentQuantity - item.quantity); // Prevent negative quantities
-
-          // Reduce variant stock - ensure we use the correct column name from schema
-          const { error: updateError } = await supabase
-            .from('product_variants')
-            .update({ 
-              quantity: newQuantity,
-              updatedat: new Date().toISOString()
-            })
-            .eq('productvariantid', variantId);
-
-          if (updateError) {
-            logger.error('Error reducing variant stock', updateError);
-            throw new Error('Failed to reduce stock');
-          }
+        if (updateError) {
+          logger.error('Error reducing variant stock', updateError);
+          throw new Error('Failed to reduce stock');
         }
       }
     } catch (error) {
@@ -320,50 +303,34 @@ async function createOrder(orderData: OrderData): Promise<string> {
   const superPromoPriceMap = await getActiveSuperPromoPriceMap(supabase, variantCartIds);
 
   const orderItemsPromises = orderData.items.map(async (item) => {
-    let productId = null;
-    let productVariantId = null;
-    let price = 0;
-
-    // Check if item.id is a variant ID (UUID string) or product ID (number/string)
-    if (item.id && typeof item.id === 'string' && item.id.length > 10) {
-      // Looks like a UUID variant ID (from cart when size is selected)
-      const { data: variant } = await supabase
-        .from('product_variants')
-        .select('productid, price, promotional_price, products(promodiscountpercent)')
-        .eq('productvariantid', item.id)
-        .single();
-
-      if (variant) {
-        productId = variant.productid;
-        productVariantId = item.id;
-        const product = Array.isArray(variant.products) ? variant.products[0] : variant.products;
-        const superPromoPrice = superPromoPriceMap.get(String(item.id));
-        price =
-          superPromoPrice ??
-          getVariantCheckoutPrice(variant, product || undefined);
-      }
-    } else if (item.id) {
-      // Assume it's a product ID (for products without variants)
-      productId = item.id;
-      // For products without variants, price comes from cart item
-      price = item.price || 0;
-    }
+    const lineId = item.id != null ? String(item.id) : '';
+    const superPromoPrice = lineId ? superPromoPriceMap.get(lineId) ?? null : null;
+    const resolved = await resolveCheckoutLineItem(supabase, item, superPromoPrice);
 
     return {
       orderid: orderId,
-      productid: productId,
-      productvariantid: productVariantId, // Use lowercase column name to match schema
+      productid: resolved.productId,
+      productvariantid: resolved.productVariantId,
+      selected_size: resolved.selectedSize,
       quantity: item.quantity,
-      price: price,
-      createdat: new Date().toISOString()
+      price: resolved.price,
+      createdat: new Date().toISOString(),
     };
   });
 
   const orderItems = await Promise.all(orderItemsPromises);
 
-  const { error: itemsError } = await (supabase as any)
-    .from('order_items')
-    .insert(orderItems);
+  let { error: itemsError } = await (supabase as any).from('order_items').insert(orderItems);
+
+  if (itemsError && /selected_size/i.test(String(itemsError.message ?? ''))) {
+    const fallbackRows = orderItems.map((row: Record<string, unknown>) => {
+      const copy = { ...row };
+      delete copy.selected_size;
+      return copy;
+    });
+    const retry = await (supabase as any).from('order_items').insert(fallbackRows);
+    itemsError = retry.error;
+  }
 
   if (itemsError) {
     logger.error('Error creating order items', itemsError);

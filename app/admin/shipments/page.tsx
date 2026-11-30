@@ -108,12 +108,12 @@ function buildEcontShipmentDetailsJson(order: Record<string, unknown>, shipment:
         total: order.total,
       },
       items: (order.order_items as Array<Record<string, unknown>> | undefined)?.map((item) => {
-        const variant = variantDisplayFromOrderItem(item as { product_variants?: unknown });
+        const variant = variantDisplayFromOrderItem(item as { product_variants?: unknown; selected_size?: string | null });
         return {
           name: orderItemProductName(item as { products?: { name?: string } }),
           quantity: item.quantity,
           price: item.price,
-          size: variant.size ?? null,
+          size: variant.size ?? (item.selected_size as string | null | undefined) ?? null,
           variantProperties: variant.properties,
         };
       }),

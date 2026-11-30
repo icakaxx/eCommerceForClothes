@@ -10,8 +10,10 @@ import { useCart } from '@/context/CartContext';
 import { Product } from '@/lib/data';
 import { translations } from '@/lib/translations';
 import {
+  findSizePropertyKey,
   getOptionStockQuantity,
   getOptionStockStatus,
+  isSizePropertyKey,
   LOW_STOCK_MAX,
 } from '@/lib/variant-stock';
 import { getVariantEffectivePrice } from '@/lib/product-promo';
@@ -233,7 +235,16 @@ const AddToCartModal: React.FC<AddToCartModalProps> = ({ isOpen, onClose, produc
     });
 
     // Get size from selected options (for backward compatibility)
-    const selectedSize = selectedOptions['size'] || selectedOptions['размер'] || '';
+    const propertyNameMap = Object.fromEntries(
+      Object.keys(availableOptions).map((key) => [key, key])
+    );
+    const sizePropKey = findSizePropertyKey(selectedOptions, propertyNameMap);
+    const selectedSize =
+      (sizePropKey ? selectedOptions[sizePropKey] : null) ||
+      Object.entries(selectedOptions).find(([key]) => isSizePropertyKey(key, key))?.[1] ||
+      selectedOptions['size'] ||
+      selectedOptions['размер'] ||
+      '';
 
     // Add item to cart
     addItem({

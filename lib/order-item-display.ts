@@ -31,10 +31,17 @@ export type OrderItemVariantDisplay = {
 
 export function variantDisplayFromOrderItem(item: {
   product_variants?: unknown;
+  selected_size?: string | null;
 }): OrderItemVariantDisplay {
   const properties: Record<string, string> = {};
   let size: string | undefined;
   let color: string | undefined;
+
+  const snapshotSize = String(item.selected_size ?? '').trim();
+  if (snapshotSize) {
+    size = snapshotSize;
+    properties['размер'] = snapshotSize;
+  }
 
   for (const pvv of normalizeVariantJoin(item.product_variants)) {
     const name = propertyNameFromRow(pvv);

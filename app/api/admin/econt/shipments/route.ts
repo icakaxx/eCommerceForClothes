@@ -41,19 +41,38 @@ function listWindowStart(days: number, dateFrom?: string | null): string {
   return start.toISOString();
 }
 
-const ORDER_DETAIL_SELECT = `orderid, status, createdat, deliverytype, econtoffice, deliverynotes,
-         deliverystreet, deliverystreetnumber, subtotal, deliverycost, total, discountamount,
-         customers(firstname, lastname, telephone, email, city),
-         order_items(
-           quantity, price, productvariantid,
+const ORDER_ITEMS_SELECT = `quantity, price, productvariantid,
            products(name, product_types(name)),
            product_variants(
              product_variant_property_values(
                value,
                properties(name)
              )
-           )
+           )`;
+
+const ORDER_DETAIL_SELECT = `orderid, status, createdat, deliverytype, econtoffice, deliverynotes,
+         deliverystreet, deliverystreetnumber, subtotal, deliverycost, total, discountamount,
+         customers(firstname, lastname, telephone, email, city),
+         order_items(
+           ${ORDER_ITEMS_SELECT.replace('productvariantid,', 'productvariantid, selected_size,')}
          )`;
+
+const ORDER_DETAIL_SELECT_FALLBACK = `orderid, status, createdat, deliverytype, econtoffice, deliverynotes,
+         deliverystreet, deliverystreetnumber, subtotal, deliverycost, total, discountamount,
+         customers(firstname, lastname, telephone, email, city),
+         order_items(${ORDER_ITEMS_SELECT})`;
+
+async function fetchOrdersByIds(orderIds: string[]) {
+  const first = await supabaseAdmin.from('orders').select(ORDER_DETAIL_SELECT).in('orderid', orderIds);
+  if (
+    first.error &&
+    /selected_size/i.test(String(first.error.message ?? '')) &&
+    (first.error as { code?: string }).code === '42703'
+  ) {
+    return supabaseAdmin.from('orders').select(ORDER_DETAIL_SELECT_FALLBACK).in('orderid', orderIds);
+  }
+  return first;
+}
 
 export async function GET(request: NextRequest) {
   return withAdminAuth(request, async () => {
@@ -86,7 +105,7 @@ export async function GET(request: NextRequest) {
           .from('orders')
           .select(
             `orderid, order_items(
-              quantity, price, productvariantid,
+              quantity, price, productvariantid, selected_size,
               products(name, product_types(name)),
               product_variants(product_variant_property_values(value, properties(name)))
             )`
@@ -210,10 +229,7 @@ export async function GET(request: NextRequest) {
 
     let orders: Record<string, unknown>[] = [];
     if (pageIds.length) {
-      const { data: orderRows, error: orderError } = await supabaseAdmin
-        .from('orders')
-        .select(ORDER_DETAIL_SELECT)
-        .in('orderid', pageIds);
+        const { data: orderRows, error: orderError } = await fetchOrdersByIds(pageIds);
       if (orderError) {
         return structuredAdminErrorResponse({
           code: 'DB_ERROR',
