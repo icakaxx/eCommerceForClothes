@@ -46,9 +46,41 @@ export function isSizePropertyKey(propertyKey: string, displayName?: string): bo
   return false;
 }
 
+const SIZE_VALUE_RE =
+  /^(xxs|xs|s|m|l|xl|xxl|xxxl|2xl|3xl|4xl|5xl|\d{2}(\.\d)?|\d+\s*(cm|mm|eu|us|uk)?)$/i;
+
+function looksLikeSizeValue(value: string): boolean {
+  const v = value.trim();
+  if (!v) return false;
+  if (SIZE_VALUE_RE.test(v)) return true;
+  return SIZE_ORDER.includes(v.toLowerCase());
+}
+
+/** When property metadata is missing (UUID keys), infer which option group is "size". */
+export function inferSizePropertyKey(
+  availableOptions: Record<string, Iterable<string>>
+): string | null {
+  let bestKey: string | null = null;
+  let bestScore = 0;
+
+  for (const [key, rawValues] of Object.entries(availableOptions)) {
+    const values = [...rawValues];
+    if (values.length === 0) continue;
+    const sizeLike = values.filter((value) => looksLikeSizeValue(value)).length;
+    const score = sizeLike / values.length;
+    if (score > bestScore && score >= 0.5) {
+      bestScore = score;
+      bestKey = key;
+    }
+  }
+
+  return bestKey;
+}
+
 export function findSizePropertyKey(
   selectedOptions: Record<string, string>,
-  propertyNameMap: Record<string, string>
+  propertyNameMap: Record<string, string>,
+  availableOptions?: Record<string, Iterable<string>>
 ): string | null {
   for (const key of Object.keys(selectedOptions)) {
     if (isSizePropertyKey(key, propertyNameMap[key])) return key;
@@ -56,7 +88,40 @@ export function findSizePropertyKey(
   for (const key of Object.keys(propertyNameMap)) {
     if (isSizePropertyKey(key, propertyNameMap[key])) return key;
   }
+  if (availableOptions) {
+    const inferred = inferSizePropertyKey(availableOptions);
+    if (inferred && selectedOptions[inferred]) return inferred;
+  }
   return null;
+}
+
+export function getSelectedSizeValue(
+  selectedOptions: Record<string, string>,
+  propertyNameMap: Record<string, string>,
+  availableOptions?: Record<string, Iterable<string>>
+): string | null {
+  const key = findSizePropertyKey(selectedOptions, propertyNameMap, availableOptions);
+  if (!key) return null;
+  const value = String(selectedOptions[key] ?? '').trim();
+  return value || null;
+}
+
+/** Exact match: every variant property equals selected options (and same key set). */
+export function findVariantForExactOptions(
+  variants: any[],
+  selectedOptions: Record<string, string>
+): any | null {
+  const visible = variants.filter((v) => v?.isvisible !== false);
+  return (
+    visible.find((variant) => {
+      const variantOptions = getVariantOptionsMap(variant);
+      const selectedKeys = Object.keys(selectedOptions).filter((k) => selectedOptions[k]);
+      const variantKeys = Object.keys(variantOptions);
+      if (selectedKeys.length === 0 || variantKeys.length === 0) return false;
+      if (selectedKeys.length !== variantKeys.length) return false;
+      return variantKeys.every((key) => variantOptions[key] === selectedOptions[key]);
+    }) ?? null
+  );
 }
 
 function variantTracksQuantity(variant: any): boolean {

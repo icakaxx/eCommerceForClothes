@@ -10,6 +10,11 @@ import { useTheme } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
 import { translations } from '@/lib/translations';
 import Link from 'next/link';
+import {
+  getCartItemColor,
+  getCartItemSize,
+  listCartItemPropertyEntries,
+} from '@/lib/cart-display';
 
 function unlockBodyScroll(savedScrollY: number) {
   document.body.style.position = '';
@@ -124,9 +129,13 @@ const CartDrawer: React.FC = () => {
             </div>
           ) : (
             <div className="p-4 sm:p-5 space-y-3">
-              {items.map((item, index) => (
+              {items.map((item, index) => {
+                const displaySize = getCartItemSize(item);
+                const displayColor = getCartItemColor(item);
+                const extraProperties = listCartItemPropertyEntries(item);
+                return (
                 <div
-                  key={`${item.id}-${item.size}-${index}`}
+                  key={`${item.id}-${displaySize}-${index}`}
                   className="rounded-2xl p-4"
                   style={{
                     backgroundColor: theme.colors.secondary,
@@ -152,9 +161,9 @@ const CartDrawer: React.FC = () => {
                         {item.brand} {item.model}
                       </h3>
                       <div className="text-xs sm:text-sm space-y-1 mt-1" style={{ color: theme.colors.textSecondary }}>
-                        {item.propertyValues && Object.keys(item.propertyValues).length > 0 ? (
+                        {extraProperties.length > 0 ? (
                           <div className="space-y-0.5">
-                            {Object.entries(item.propertyValues).map(([propertyName, propertyValue]) => {
+                            {extraProperties.map(([propertyName, propertyValue]) => {
                               const formattedName = propertyName
                                 .replace(/_/g, ' ')
                                 .replace(/\b\w/g, l => l.toUpperCase());
@@ -167,18 +176,18 @@ const CartDrawer: React.FC = () => {
                           </div>
                         ) : (
                           <>
-                            {item.color && (
-                              <div>
-                                <span className="font-medium">{t.color}:</span> {item.color}
-                              </div>
-                            )}
-                            {item.size && (
-                              <div>
-                                <span className="font-medium">{t.size}:</span> {item.size}
-                              </div>
-                            )}
-                          </>
-                        )}
+                              {displayColor && (
+                                <div>
+                                  <span className="font-medium">{t.color}:</span> {displayColor}
+                                </div>
+                              )}
+                              {displaySize && (
+                                <div>
+                                  <span className="font-medium">{t.size}:</span> {displaySize}
+                                </div>
+                              )}
+                            </>
+                          )}
                       </div>
                       <p className="text-sm mt-2" style={{ color: theme.colors.textSecondary }}>
                         {formatPrice(item.price)} {t.each}
@@ -228,7 +237,8 @@ const CartDrawer: React.FC = () => {
                     </div>
                   </div>
                 </div>
-              ))}
+              );
+              })}
             </div>
           )}
         </div>

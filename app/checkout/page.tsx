@@ -15,6 +15,11 @@ import { translations } from '@/lib/translations';
 import { ShoppingBag, Truck, MapPin, Package } from 'lucide-react';
 import FomoBadge, { type FomoMessage } from '@/components/FomoBadge';
 import { trackStoreEvent } from '@/lib/vercel-analytics';
+import {
+  getCartItemColor,
+  getCartItemSize,
+  listCartItemPropertyEntries,
+} from '@/lib/cart-display';
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -999,7 +1004,11 @@ export default function CheckoutPage() {
 
                 {/* Cart Items */}
                 <div className="space-y-4 mb-6">
-                  {items.map((item, index) => (
+                  {items.map((item, index) => {
+                    const displaySize = getCartItemSize(item);
+                    const displayColor = getCartItemColor(item);
+                    const extraProperties = listCartItemPropertyEntries(item);
+                    return (
                     <div key={`${item.id}-${index}`} className="flex items-start gap-3 py-3 border-b last:border-b-0" style={{ borderColor: theme.colors.border }}>
                       <div className="relative w-12 h-12 rounded-lg overflow-hidden flex-shrink-0">
                         <img
@@ -1013,13 +1022,13 @@ export default function CheckoutPage() {
                           {item.brand} {item.model}
                         </h3>
                         <p className="text-sm text-[#6b6b6b]">
-                          {item.color}
-                          {item.size && ` • ${item.size}`}
-                          {item.type && ` • ${item.type}`}
+                          {[displayColor, displaySize && `${t.size}: ${displaySize}`, item.type]
+                            .filter(Boolean)
+                            .join(' • ')}
                         </p>
-                        {item.propertyValues && Object.keys(item.propertyValues).length > 0 && (
+                        {extraProperties.length > 0 && (
                           <p className="text-xs mt-1" style={{ color: theme.colors.textSecondary }}>
-                            {Object.entries(item.propertyValues).map(([key, value]) => `${key}: ${value}`).join(', ')}
+                            {extraProperties.map(([key, value]) => `${key}: ${value}`).join(', ')}
                           </p>
                         )}
                         <div className="flex justify-between items-center mt-2">
@@ -1032,7 +1041,8 @@ export default function CheckoutPage() {
                         </div>
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
 
                 {/* Order Totals */}

@@ -10,12 +10,16 @@ import { useCart } from '@/context/CartContext';
 import { Product } from '@/lib/data';
 import { translations } from '@/lib/translations';
 import {
-  findSizePropertyKey,
+  findVariantForExactOptions,
   getOptionStockQuantity,
   getOptionStockStatus,
-  isSizePropertyKey,
   LOW_STOCK_MAX,
 } from '@/lib/variant-stock';
+import {
+  buildCartPropertyValuesFromOptions,
+  getCartItemColor,
+  resolveSizeForCartItem,
+} from '@/lib/cart-display';
 import { getVariantEffectivePrice } from '@/lib/product-promo';
 
 interface AddToCartModalProps {
@@ -32,6 +36,7 @@ const AddToCartModal: React.FC<AddToCartModalProps> = ({ isOpen, onClose, produc
 
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
   const [availableOptions, setAvailableOptions] = useState<Record<string, Set<string>>>({});
+  const [propertyNameMap, setPropertyNameMap] = useState<Record<string, string>>({});
   const [selectedVariant, setSelectedVariant] = useState<any>(null);
   const [variants, setVariants] = useState<any[]>([]);
   const [quantity, setQuantity] = useState<number>(1);
@@ -47,6 +52,7 @@ const AddToCartModal: React.FC<AddToCartModalProps> = ({ isOpen, onClose, produc
         setVariants(visibleVariants);
         // Build available options map from all variants
         const optionsMap: Record<string, Set<string>> = {};
+        const nameMap: Record<string, string> = {};
         visibleVariants.forEach((variant: any) => {
           // Try multiple naming conventions for property values
           const propertyValues = variant.ProductVariantPropertyvalues || 
@@ -57,16 +63,20 @@ const AddToCartModal: React.FC<AddToCartModalProps> = ({ isOpen, onClose, produc
           
           propertyValues.forEach((pv: any) => {
             // Try multiple naming conventions for property name
-            const propertyName = (pv.Property?.name || 
-                                 pv.Property?.Name || 
-                                 pv.properties?.name ||
-                                 pv.properties?.Name ||
-                                 pv.propertyid || 
-                                 '').toLowerCase();
-            // Try multiple naming conventions for property value
+            const originalPropertyName =
+              pv.Property?.name ||
+              pv.Property?.Name ||
+              pv.properties?.name ||
+              pv.properties?.Name ||
+              pv.propertyid ||
+              '';
+            const propertyName = String(originalPropertyName).toLowerCase();
             const propertyValue = pv.value || pv.Value || '';
             
             if (propertyName && propertyValue) {
+              if (!nameMap[propertyName]) {
+                nameMap[propertyName] = String(originalPropertyName);
+              }
               if (!optionsMap[propertyName]) {
                 optionsMap[propertyName] = new Set();
               }
@@ -76,6 +86,7 @@ const AddToCartModal: React.FC<AddToCartModalProps> = ({ isOpen, onClose, produc
         });
         
         setAvailableOptions(optionsMap);
+        setPropertyNameMap(nameMap);
         
         // Select first variant by default and set initial options
         if (visibleVariants.length > 0) {
@@ -106,6 +117,7 @@ const AddToCartModal: React.FC<AddToCartModalProps> = ({ isOpen, onClose, produc
       } else {
         // No variants, clear everything
         setAvailableOptions({});
+        setPropertyNameMap({});
         setSelectedOptions({});
         setSelectedVariant(null);
         setVariants([]);
@@ -121,41 +133,8 @@ const AddToCartModal: React.FC<AddToCartModalProps> = ({ isOpen, onClose, produc
     setSelectedOptions(newOptions);
 
     // Find matching variant based on all selected options
-    const productVariants = product.variants || product.Variants || [];
-    const visibleVariants = productVariants.filter((v: any) => v.isvisible !== false);
-    
-    const matchingVariant = visibleVariants.find((variant: any) => {
-      const propertyValues = variant.ProductVariantPropertyvalues || 
-                            variant.ProductVariantPropertyValues || 
-                            variant.product_variant_property_values ||
-                            variant.productVariantPropertyvalues ||
-                            [];
-      if (propertyValues.length === 0) return false;
-
-      const variantOptions: Record<string, string> = {};
-      propertyValues.forEach((pv: any) => {
-        const propName = (pv.Property?.name || 
-                         pv.Property?.Name || 
-                         pv.properties?.name ||
-                         pv.properties?.Name ||
-                         pv.propertyid || 
-                         '').toLowerCase();
-        const propValue = pv.value || pv.Value || '';
-        
-        if (propName && propValue) {
-          variantOptions[propName] = propValue;
-        }
-      });
-
-      // Check if all selected options match this variant
-      return Object.keys(newOptions).every(
-        (key) => variantOptions[key] === newOptions[key]
-      );
-    });
-
-    if (matchingVariant) {
-      setSelectedVariant(matchingVariant);
-    }
+    const matchingVariant = findVariantForExactOptions(variants, newOptions);
+    setSelectedVariant(matchingVariant);
   };
 
   const handleQuantityChange = (delta: number) => {
@@ -194,67 +173,46 @@ const AddToCartModal: React.FC<AddToCartModalProps> = ({ isOpen, onClose, produc
   const handleAddToCart = () => {
     if (!validateForm()) return;
 
-    // Use selected variant if available, otherwise use product
-    const itemId = selectedVariant?.productvariantid || selectedVariant?.ProductVariantID || product.id;
-    const originalItemPrice = selectedVariant?.price ?? product.price ?? 0;
-    const itemPrice = getVariantEffectivePrice(
-      selectedVariant || { price: originalItemPrice },
-      product
-    ).sale;
-    const itemImageUrl = selectedVariant?.imageurl || selectedVariant?.ImageURL || product.images[0] || '/placeholder-image.jpg';
-    
-    // Extract property values from selected variant or use selected options
-    let variantPropertyValues: Record<string, string> = {};
-    if (selectedVariant) {
-      const variantProps = selectedVariant.ProductVariantPropertyvalues || selectedVariant.ProductVariantPropertyValues || [];
-        variantProps.forEach((pv: any) => {
-        const propName = (pv.Property?.name || pv.Property?.Name || pv.propertyid || '').toLowerCase();
-          const propValue = pv.value || pv.Value || '';
-          if (propName && propValue) {
-            variantPropertyValues[propName] = propValue;
-          }
-        });
-    } else {
-      variantPropertyValues = selectedOptions;
+    const matchingVariant = findVariantForExactOptions(variants, selectedOptions);
+    if (variants.length > 0 && !matchingVariant) {
+      return;
     }
 
-    // Merge base product properties with variant properties (variant takes precedence)
-    const mergedPropertyValues = {
-      ...product.propertyValues,
-      ...variantPropertyValues,
-    };
+    const itemId = matchingVariant?.productvariantid || matchingVariant?.ProductVariantID || product.id;
+    const originalItemPrice = matchingVariant?.price ?? product.price ?? 0;
+    const itemPrice = getVariantEffectivePrice(
+      matchingVariant || { price: originalItemPrice },
+      product
+    ).sale;
+    const itemImageUrl =
+      matchingVariant?.imageurl || matchingVariant?.ImageURL || product.images[0] || '/placeholder-image.jpg';
 
-    // Convert any arrays to comma-separated strings for cart compatibility
-    const cartCompatiblePropertyValues: Record<string, string> = {};
-    Object.entries(mergedPropertyValues).forEach(([key, value]) => {
-      if (Array.isArray(value)) {
-        cartCompatiblePropertyValues[key] = value.join(', ');
-      } else {
-        cartCompatiblePropertyValues[key] = value;
-      }
-    });
-
-    // Get size from selected options (for backward compatibility)
-    const propertyNameMap = Object.fromEntries(
-      Object.keys(availableOptions).map((key) => [key, key])
+    const cartCompatiblePropertyValues = buildCartPropertyValuesFromOptions(
+      selectedOptions,
+      propertyNameMap
     );
-    const sizePropKey = findSizePropertyKey(selectedOptions, propertyNameMap);
-    const selectedSize =
-      (sizePropKey ? selectedOptions[sizePropKey] : null) ||
-      Object.entries(selectedOptions).find(([key]) => isSizePropertyKey(key, key))?.[1] ||
-      selectedOptions['size'] ||
-      selectedOptions['размер'] ||
-      '';
+    const sizeForCart = resolveSizeForCartItem({
+      selectedOptions,
+      propertyNameMap,
+      availableOptions,
+      variant: matchingVariant,
+      productSize: product.size,
+      hasVariants: variants.length > 0,
+    });
+    const colorForCart =
+      getCartItemColor({ color: product.color, propertyValues: cartCompatiblePropertyValues }) ||
+      selectedOptions['colour'] ||
+      selectedOptions['color'] ||
+      product.color;
 
-    // Add item to cart
     addItem({
       id: itemId,
       name: `${product.brand} ${product.model}`,
       brand: product.brand,
       model: product.model,
       type: product.type,
-      color: selectedOptions['colour'] || selectedOptions['color'] || product.color,
-      size: selectedSize,
+      color: colorForCart,
+      size: sizeForCart,
       price: itemPrice,
       quantity: quantity,
       imageUrl: itemImageUrl,

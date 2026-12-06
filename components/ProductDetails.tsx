@@ -16,9 +16,15 @@ import {
   LOW_STOCK_MAX,
   findSameSizeAlternatives,
   findSizePropertyKey,
+  findVariantForExactOptions,
   getOptionStockQuantity,
   getOptionStockStatus,
 } from '@/lib/variant-stock';
+import {
+  buildCartPropertyValuesFromOptions,
+  getCartItemColor,
+  resolveSizeForCartItem,
+} from '@/lib/cart-display';
 import { getVariantEffectivePrice, getDiscountPercentFromPrices } from '@/lib/product-promo';
 import type { SuperPromoDisplayItem } from '@/lib/super-promo';
 
@@ -221,34 +227,7 @@ export default function ProductDetails({ product, superPromo, onVariantChange, h
     const newOptions = { ...selectedOptions, [propertyName]: value };
     setSelectedOptions(newOptions);
 
-    // Find matching variant
-    const matchingVariant = variants.find((variant) => {
-      // Handle both naming conventions
-      const propertyValues =
-        variant.ProductVariantPropertyvalues ||
-        variant.ProductVariantPropertyValues ||
-        variant.product_variant_property_values ||
-        [];
-      if (propertyValues.length === 0) return false;
-
-      const variantOptions: Record<string, string> = {};
-      propertyValues.forEach((pv: any) => {
-        // Get original property name with proper capitalization
-        const originalPropertyName = pv.Property?.name || pv.Property?.Name || pv.propertyid || '';
-        // Use lowercase for key matching
-        const propNameKey = originalPropertyName.toLowerCase();
-        const propValue = pv.value || pv.Value || '';
-
-        if (propNameKey && propValue) {
-          variantOptions[propNameKey] = propValue;
-        }
-      });
-
-      // Check if all selected options match this variant
-      return Object.keys(newOptions).every(
-        (key) => variantOptions[key] === newOptions[key]
-      );
-    });
+    const matchingVariant = findVariantForExactOptions(variants, newOptions);
 
     if (matchingVariant) {
       setSelectedVariant(matchingVariant);
@@ -270,7 +249,7 @@ export default function ProductDetails({ product, superPromo, onVariantChange, h
         }
       }
     } else {
-      // No matching variant - show general product images
+      setSelectedVariant(null);
       if (onVariantChange && product.images && product.images.length > 0) {
         onVariantChange(product.images);
       }
@@ -443,34 +422,38 @@ export default function ProductDetails({ product, superPromo, onVariantChange, h
     if (product.awaitingrestock) return;
     if (!tracksStock || currentQuantity <= 0) return;
 
-    // Use selectedOptions to get only the selected property values (not all available options)
-    const cartCompatiblePropertyValues: Record<string, string> = {};
-    
-    // Build property values from selectedOptions (user's actual selections)
-    if (selectedOptions && Object.keys(selectedOptions).length > 0) {
-      Object.entries(selectedOptions).forEach(([key, value]) => {
-        // Use the property name mapping to get the correct display name
-        const displayName = propertyNameMap[key.toLowerCase()] || key;
-        cartCompatiblePropertyValues[displayName] = String(value);
-      });
-    }
-
-    if (variants.length > 0 && !selectedVariant?.productvariantid) {
+    const matchingVariant = findVariantForExactOptions(variants, selectedOptions);
+    if (variants.length > 0 && !matchingVariant?.productvariantid) {
       return;
     }
 
-    // Add item to cart
+    const cartCompatiblePropertyValues = buildCartPropertyValuesFromOptions(
+      selectedOptions,
+      propertyNameMap
+    );
+    const sizeForCart = resolveSizeForCartItem({
+      selectedOptions,
+      propertyNameMap,
+      availableOptions,
+      variant: matchingVariant,
+      productSize: product.size,
+      hasVariants: variants.length > 0,
+    });
+    const colorForCart =
+      getCartItemColor({ color: product.color, propertyValues: cartCompatiblePropertyValues }) ||
+      product.color;
+
     addItem({
-      id: selectedVariant?.productvariantid || product.id,
+      id: matchingVariant?.productvariantid || product.id,
       name: `${product.brand} ${product.model}`,
       brand: product.brand,
       model: product.model,
       type: product.type,
-      color: product.color,
-      size: selectedSizeValue || selectedOptions['Size'] || selectedOptions['size'] || product.size,
+      color: colorForCart,
+      size: sizeForCart,
       price: currentPrice,
-      quantity: 1, // Default to 1, user can adjust in cart
-      imageUrl: selectedVariant?.imageurl || product.images?.[0] || '/image.png',
+      quantity: 1,
+      imageUrl: matchingVariant?.imageurl || product.images?.[0] || '/image.png',
       category: product.category,
       propertyValues: Object.keys(cartCompatiblePropertyValues).length > 0 ? cartCompatiblePropertyValues : undefined,
     });
