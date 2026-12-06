@@ -62,16 +62,22 @@ const ORDER_DETAIL_SELECT_FALLBACK = `orderid, status, createdat, deliverytype, 
          customers(firstname, lastname, telephone, email, city),
          order_items(${ORDER_ITEMS_SELECT})`;
 
-async function fetchOrdersByIds(orderIds: string[]) {
+async function fetchOrdersByIds(orderIds: string[]): Promise<{
+  data: Record<string, unknown>[] | null;
+  error: { message?: string; code?: string } | null;
+}> {
   const first = await supabaseAdmin.from('orders').select(ORDER_DETAIL_SELECT).in('orderid', orderIds);
-  if (
+  const result =
     first.error &&
     /selected_size/i.test(String(first.error.message ?? '')) &&
     (first.error as { code?: string }).code === '42703'
-  ) {
-    return supabaseAdmin.from('orders').select(ORDER_DETAIL_SELECT_FALLBACK).in('orderid', orderIds);
-  }
-  return first;
+      ? await supabaseAdmin.from('orders').select(ORDER_DETAIL_SELECT_FALLBACK).in('orderid', orderIds)
+      : first;
+
+  return {
+    data: Array.isArray(result.data) ? (result.data as Record<string, unknown>[]) : null,
+    error: result.error,
+  };
 }
 
 export async function GET(request: NextRequest) {
@@ -209,7 +215,9 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const orderedIds = (orderIdRows ?? []).map((row) => String(row.orderid));
+    const orderedIds = ((orderIdRows ?? []) as Array<{ orderid: string | number }>).map((row) =>
+      String(row.orderid)
+    );
     const { data: shipmentsForWindow } = await supabaseAdmin
       .from('econt_shipments')
       .select('*')

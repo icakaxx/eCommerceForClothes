@@ -129,7 +129,7 @@ async function resolveMissingVariantIds(
       if (!matched) continue;
       for (const item of affected) {
         if (String(item.selected_size ?? '').trim().toLowerCase() !== size.toLowerCase()) continue;
-        item.productvariantid = matched.productvariantid;
+        item.productvariantid = matched.productvariantid != null ? String(matched.productvariantid) : null;
         item.product_variants = matched;
       }
     }
