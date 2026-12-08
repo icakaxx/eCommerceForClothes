@@ -53,6 +53,13 @@ interface OrderData {
     value: number;
     amount: number;
   } | null;
+  liveAttribution?: {
+    sessionId?: string | null;
+    viewerId?: string | null;
+    utmSource?: string | null;
+    utmMedium?: string | null;
+    utmCampaign?: string | null;
+  } | null;
 }
 
 // Validate stock availability
@@ -273,6 +280,15 @@ async function createOrder(orderData: OrderData): Promise<string> {
     econt_city_id: econtCityId,
     econt_office_code: officeCode,
     econt_office_name: officeName,
+    ...(orderData.liveAttribution?.sessionId
+      ? { live_session_id: orderData.liveAttribution.sessionId }
+      : {}),
+    ...(orderData.liveAttribution?.utmSource
+      ? { utm_source: orderData.liveAttribution.utmSource }
+      : {}),
+    ...(orderData.liveAttribution?.utmCampaign
+      ? { utm_campaign: orderData.liveAttribution.utmCampaign }
+      : {}),
   };
 
   let { data: order, error } = await (supabase as any)
@@ -375,6 +391,24 @@ export async function POST(request: NextRequest) {
 
     // Reduce stock quantities after order is successfully created
     await reduceStock(orderData.items);
+
+    // Record live shopping conversion attribution if ordered from /live
+    if (orderData.liveAttribution?.sessionId) {
+      try {
+        await supabaseAdmin.from('live_viewer_events').insert({
+          session_id: orderData.liveAttribution.sessionId,
+          anonymous_viewer_id: orderData.liveAttribution.viewerId || 'checkout',
+          event_type: 'order_completed',
+          order_id: orderId,
+          revenue_amount: Number(orderData.totals.total) || 0,
+          utm_source: orderData.liveAttribution.utmSource || null,
+          utm_medium: orderData.liveAttribution.utmMedium || null,
+          utm_campaign: orderData.liveAttribution.utmCampaign || null,
+        });
+      } catch (liveErr) {
+        logger.warn('Failed to record live order attribution event', liveErr);
+      }
+    }
 
     // Fetch order details with products for emails
     const supabase = supabaseAdmin;

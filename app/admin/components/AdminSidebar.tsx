@@ -22,7 +22,8 @@ import {
   TrendingUp,
   Boxes,
   ClipboardList,
-  ShoppingCart
+  ShoppingCart,
+  Radio
 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -108,6 +109,12 @@ export default function AdminSidebar({ currentPath, collapsed: externalCollapsed
       label: t.dashboard || 'Dashboard',
       path: '/admin',
       icon: LayoutDashboard
+    },
+    {
+      id: 'live',
+      label: language === 'bg' ? 'LIVE Студио' : 'LIVE Studio',
+      path: '/admin/live',
+      icon: Radio
     },
     {
       id: 'product-types',
