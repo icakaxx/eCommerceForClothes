@@ -9,8 +9,10 @@ import { getEcontRuntimeEnv } from '@/lib/econt/config';
 import {
   fetchShipmentQueueProductNames,
   fetchShipmentQueueProductTypes,
+  fetchShipmentQueueSizes,
   orderIdsForProductName,
   orderIdsForProductTypeName,
+  orderIdsForSizeValue,
 } from '@/lib/econt/shipment-product-filter';
 import { enrichOrdersWithVariantDetails } from '@/lib/enrich-order-item-variants';
 
@@ -90,6 +92,7 @@ export async function GET(request: NextRequest) {
     const q = sp.get('q')?.trim() ?? '';
     const product = sp.get('product')?.trim() ?? '';
     const productType = sp.get('productType')?.trim() ?? '';
+    const size = sp.get('size')?.trim() ?? '';
     const dateFrom = sp.get('dateFrom');
     const dateTo = sp.get('dateTo');
 
@@ -153,9 +156,10 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const [productNames, productTypeNames] = await Promise.all([
+    const [productNames, productTypeNames, sizeNames] = await Promise.all([
       fetchShipmentQueueProductNames(supabaseAdmin, { windowStart }),
       fetchShipmentQueueProductTypes(supabaseAdmin, { windowStart }),
+      fetchShipmentQueueSizes(supabaseAdmin, { windowStart }),
     ]);
 
     let idQuery = supabaseAdmin
@@ -168,15 +172,26 @@ export async function GET(request: NextRequest) {
     if (dateTo) idQuery = idQuery.lte('createdat', `${dateTo}T23:59:59`);
     if (q) idQuery = idQuery.ilike('orderid', `%${q}%`);
 
-    const stockFilterActive = productType || product;
+    const stockFilterActive = productType || product || size;
     if (stockFilterActive) {
-      let matchingOrderIds: string[] = [];
+      const filterSets: string[][] = [];
       if (productType) {
-        matchingOrderIds = await orderIdsForProductTypeName(supabaseAdmin, productType);
-      } else if (product) {
-        matchingOrderIds = await orderIdsForProductName(supabaseAdmin, product);
+        filterSets.push(await orderIdsForProductTypeName(supabaseAdmin, productType));
       }
-      if (!matchingOrderIds.length) {
+      if (product) {
+        filterSets.push(await orderIdsForProductName(supabaseAdmin, product));
+      }
+      if (size) {
+        filterSets.push(await orderIdsForSizeValue(supabaseAdmin, size, { windowStart }));
+      }
+
+      let matchingOrderIds = filterSets[0] ?? [];
+      for (let i = 1; i < filterSets.length; i++) {
+        const allowed = new Set(filterSets[i]);
+        matchingOrderIds = matchingOrderIds.filter((id) => allowed.has(id));
+      }
+
+      if (matchingOrderIds.length === 0) {
         return NextResponse.json({
           success: true,
           environment: getEcontRuntimeEnv(),
@@ -197,8 +212,10 @@ export async function GET(request: NextRequest) {
           rows: [],
           productNames,
           productTypeNames,
+          sizeNames,
           productFilter: product || null,
           productTypeFilter: productType || null,
+          sizeFilter: size || null,
         });
       }
       idQuery = idQuery.in('orderid', matchingOrderIds);
@@ -337,8 +354,10 @@ export async function GET(request: NextRequest) {
       rows,
       productNames,
       productTypeNames,
+      sizeNames,
       productFilter: product || null,
       productTypeFilter: productType || null,
+      sizeFilter: size || null,
     });
   });
 }
