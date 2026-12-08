@@ -12,6 +12,7 @@ export interface StreamingProvider {
   ): LivePlaybackUrls;
   buildRtmpServerUrl(): string;
   buildObsStreamKey(streamPath: string, rawKey: string): string;
+  buildWhipPublishUrl(streamPath: string, rawKey: string): string;
 }
 
 function trimTrailingSlash(url: string): string {
@@ -160,6 +161,19 @@ export class MediaMtxProvider implements StreamingProvider {
   buildObsStreamKey(streamPath: string, rawKey: string): string {
     const safePath = sanitizeStreamPath(streamPath);
     return `${safePath}?token=${encodeURIComponent(rawKey)}`;
+  }
+
+  buildWhipPublishUrl(streamPath: string, rawKey: string): string {
+    const safePath = sanitizeStreamPath(streamPath);
+    const tokenParam = `token=${encodeURIComponent(rawKey)}`;
+
+    if (this.webrtcBaseUrl) {
+      return `${this.webrtcBaseUrl}/${safePath}/whip?${tokenParam}`;
+    }
+    if (this.baseUrl) {
+      return `${this.baseUrl}/webrtc/${safePath}/whip?${tokenParam}`;
+    }
+    return `https://stream.modabox.eu/webrtc/${safePath}/whip?${tokenParam}`;
   }
 }
 

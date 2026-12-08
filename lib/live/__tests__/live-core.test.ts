@@ -38,6 +38,9 @@ describe('MediaMtxProvider & Stream Paths', () => {
     expect(provider.buildObsStreamKey('modabox-live', 'mbx_secret123')).toBe(
       'modabox-live?token=mbx_secret123'
     );
+    expect(provider.buildWhipPublishUrl('modabox-live', 'mbx_secret123')).toBe(
+      'https://stream.modabox.eu/webrtc/modabox-live/whip?token=mbx_secret123'
+    );
   });
 
   it('supports split local Docker MediaMTX ports', () => {
@@ -52,6 +55,9 @@ describe('MediaMtxProvider & Stream Paths', () => {
     const urls = provider.buildPlaybackUrls('modabox-test');
     expect(urls.webrtcWhepUrl).toBe('http://localhost:8889/modabox-test/whep');
     expect(urls.hlsUrl).toBe('http://localhost:8888/modabox-test/index.m3u8');
+    expect(provider.buildWhipPublishUrl('modabox-test', 'mbx_local')).toBe(
+      'http://localhost:8889/modabox-test/whip?token=mbx_local'
+    );
   });
 
   it('honors per-session demo/custom HLS override without requiring VPS', () => {

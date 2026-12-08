@@ -91,6 +91,7 @@ export default function LiveNotifyWidget({
         }
         setPushSubscribed(false);
         setPushEndpoint(null);
+        localStorage.removeItem('modabox_live_subscribed');
         setFeedback(
           language === 'bg'
             ? 'Известията в браузъра са изключени.'
@@ -149,6 +150,7 @@ export default function LiveNotifyWidget({
 
       setPushSubscribed(true);
       setPushEndpoint(subscription.endpoint);
+      localStorage.setItem('modabox_live_subscribed', '1');
       setFeedback(
         language === 'bg'
           ? 'Готово! Ще получите известие, когато започне LIVE.'
@@ -187,6 +189,7 @@ export default function LiveNotifyWidget({
         return;
       }
       setEmailSaved(true);
+      localStorage.setItem('modabox_live_subscribed', '1');
       setFeedback(
         language === 'bg'
           ? 'Записахме вашия имейл за напомняне за LIVE излъчванията.'

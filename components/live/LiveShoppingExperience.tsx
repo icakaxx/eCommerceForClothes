@@ -27,6 +27,7 @@ import LiveChat, {
 } from '@/components/live/LiveChat';
 import LiveQuickCheckoutDrawer from '@/components/live/LiveQuickCheckoutDrawer';
 import LiveNotifyWidget from '@/components/live/LiveNotifyWidget';
+import LiveNotificationPromptModal from '@/components/live/LiveNotificationPromptModal';
 import type {
   LiveChatMessage,
   LiveFeaturedProduct,
@@ -390,12 +391,55 @@ export default function LiveShoppingExperience() {
 
   return (
     <div
-      className="min-h-screen pb-24 lg:pb-12"
+      className="min-h-screen pb-8 lg:pb-12"
       style={{ backgroundColor: theme.colors.background }}
     >
-      {/* Minimal Focused Live Header */}
+      {/* Mobile Translucent Overlay Top Header (so /live opens true edge-to-edge fullscreen on phones) */}
+      <header className="fixed inset-x-0 top-0 z-30 flex h-12 items-center justify-between px-3 pt-[env(safe-area-inset-top)] text-white lg:hidden">
+        <div className="flex items-center gap-2 min-w-0">
+          <Link
+            href="/"
+            aria-label="Back to store"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+          <div className="flex items-center gap-1.5 rounded-full bg-black/45 px-2.5 py-1 backdrop-blur-md min-w-0">
+            <span className="font-serif text-sm tracking-wide text-white shrink-0">
+              {storeName}
+            </span>
+            <span
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold tracking-wider ${
+                isLive ? 'bg-red-600 text-white' : 'bg-white/20 text-white'
+              }`}
+            >
+              LIVE
+            </span>
+            {session?.title && (
+              <span className="truncate text-[11px] text-white/80 max-w-[110px]">
+                {session.title}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleShare}
+          aria-label="Share LIVE"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md"
+        >
+          {copiedShare ? (
+            <Check className="h-4 w-4 text-emerald-400" />
+          ) : (
+            <Share2 className="h-4 w-4" />
+          )}
+        </button>
+      </header>
+
+      {/* Desktop Minimal Focused Live Header */}
       <header
-        className="sticky top-0 z-40 border-b backdrop-blur-md"
+        className="hidden lg:block sticky top-0 z-40 border-b backdrop-blur-md"
         style={{
           backgroundColor: `${theme.colors.surface}ee`,
           borderColor: theme.colors.border,
@@ -491,17 +535,17 @@ export default function LiveShoppingExperience() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-7xl px-3 pt-4 sm:px-6 lg:pt-6">
+      <main className="mx-auto max-w-7xl px-0 pt-0 lg:px-6 lg:pt-6">
         {loading ? (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <div className="lg:col-span-8 aspect-video animate-pulse rounded-2xl bg-neutral-200" />
-            <div className="lg:col-span-4 h-[420px] animate-pulse rounded-2xl bg-neutral-200" />
+            <div className="lg:col-span-8 h-[100dvh] lg:h-auto lg:aspect-video animate-pulse lg:rounded-2xl bg-neutral-900 lg:bg-neutral-200" />
+            <div className="hidden lg:block lg:col-span-4 h-[420px] animate-pulse rounded-2xl bg-neutral-200" />
           </div>
         ) : (
           <>
-            {/* Session Title Banner */}
+            {/* Session Title Banner (Desktop only — mobile shows title cleanly in top overlay bar) */}
             {session && (
-              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <div className="hidden lg:flex mb-3 flex-wrap items-baseline justify-between gap-2">
                 <div>
                   <h1
                     className="font-serif text-xl sm:text-2xl"
@@ -524,13 +568,14 @@ export default function LiveShoppingExperience() {
             {/* Desktop Grid: Left Video (with eBay-style Product Overlay + Swipe-to-Buy), Right Live Chat */}
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
               <div className="space-y-4 lg:col-span-8">
-                {/* Video Player with eBay-style Product Overlay & Swipe-to-Checkout */}
+                {/* Video Player: 100dvh edge-to-edge full screen by default on mobile */}
                 <LiveVideoPlayer
                   playback={playback}
                   sessionStatus={session?.status || null}
                   sessionTitle={session?.title}
                   scheduledAt={session?.scheduled_at}
                   language={lang}
+                  mobileFullScreen
                   overlay={
                     <LiveProductOverlay
                       product={featuredProduct}
@@ -556,60 +601,62 @@ export default function LiveShoppingExperience() {
                   }
                 />
 
-                {/* Mobile Switcher for Full Details / Full Chat */}
-                <div
-                  className="grid grid-cols-2 gap-1 rounded-xl border p-1 lg:hidden"
-                  style={{
-                    backgroundColor: theme.colors.surface,
-                    borderColor: theme.colors.border,
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setMobileTab('shop')}
-                    className="flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition"
+                {/* Mobile Switcher for Full Details / Full Chat (below the 100dvh fullscreen live stage) */}
+                <div className="px-3 lg:px-0 space-y-4">
+                  <div
+                    className="grid grid-cols-2 gap-1 rounded-xl border p-1 lg:hidden"
                     style={{
-                      backgroundColor:
-                        mobileTab === 'shop' ? theme.colors.primary : 'transparent',
-                      color: mobileTab === 'shop' ? '#ffffff' : theme.colors.text,
+                      backgroundColor: theme.colors.surface,
+                      borderColor: theme.colors.border,
                     }}
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    {lang === 'bg' ? 'Детайли за продукта' : 'Product Details'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMobileTab('chat')}
-                    className="flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition"
-                    style={{
-                      backgroundColor:
-                        mobileTab === 'chat' ? theme.colors.primary : 'transparent',
-                      color: mobileTab === 'chat' ? '#ffffff' : theme.colors.text,
-                    }}
-                  >
-                    <MessageCircle className="h-3.5 w-3.5" />
-                    {lang === 'bg' ? 'Пълен чат' : 'Full Chat'} ({messages.length})
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => setMobileTab('shop')}
+                      className="flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition"
+                      style={{
+                        backgroundColor:
+                          mobileTab === 'shop' ? theme.colors.primary : 'transparent',
+                        color: mobileTab === 'shop' ? '#ffffff' : theme.colors.text,
+                      }}
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {lang === 'bg' ? 'Детайли за продукта' : 'Product Details'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMobileTab('chat')}
+                      className="flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition"
+                      style={{
+                        backgroundColor:
+                          mobileTab === 'chat' ? theme.colors.primary : 'transparent',
+                        color: mobileTab === 'chat' ? '#ffffff' : theme.colors.text,
+                      }}
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      {lang === 'bg' ? 'Пълен чат' : 'Full Chat'} ({messages.length})
+                    </button>
+                  </div>
 
-                {/* Detailed Featured Product Card & Shown History below video */}
-                <div className={mobileTab === 'shop' ? 'block' : 'hidden lg:block'}>
-                  <FeaturedProductCard
-                    product={featuredProduct}
-                    history={featuredHistory}
-                    language={lang}
-                    onSelectHistoryProduct={(item) => setFeaturedProduct(item)}
-                    onTrackEvent={(type, productId) =>
-                      void trackEvent(type, { productId })
-                    }
-                    onOpenQuickCheckout={() => setQuickCheckoutOpen(true)}
-                  />
+                  {/* Detailed Featured Product Card & Shown History below video */}
+                  <div className={mobileTab === 'shop' ? 'block' : 'hidden lg:block'}>
+                    <FeaturedProductCard
+                      product={featuredProduct}
+                      history={featuredHistory}
+                      language={lang}
+                      onSelectHistoryProduct={(item) => setFeaturedProduct(item)}
+                      onTrackEvent={(type, productId) =>
+                        void trackEvent(type, { productId })
+                      }
+                      onOpenQuickCheckout={() => setQuickCheckoutOpen(true)}
+                    />
+                  </div>
                 </div>
               </div>
 
               {/* Right Column: Live Chat */}
               <div
-                className={`lg:col-span-4 ${
+                className={`px-3 lg:px-0 lg:col-span-4 ${
                   mobileTab === 'chat' ? 'block' : 'hidden lg:block'
                 }`}
               >
@@ -632,7 +679,7 @@ export default function LiveShoppingExperience() {
             </div>
 
             {/* Upcoming Scheduled Broadcasts + Opt-In Notifications */}
-            <section className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <section className="mt-8 px-3 lg:px-0 grid grid-cols-1 gap-5 lg:grid-cols-12">
               <div className="lg:col-span-7">
                 <LiveNotifyWidget
                   sessionId={session?.id || null}
@@ -703,60 +750,6 @@ export default function LiveShoppingExperience() {
         )}
       </main>
 
-      {/* Sticky Mobile Bottom Purchase Bar */}
-      <div
-        className="fixed inset-x-0 bottom-0 z-40 border-t px-3 py-2.5 backdrop-blur-md lg:hidden"
-        style={{
-          backgroundColor: `${theme.colors.surface}f5`,
-          borderColor: theme.colors.border,
-        }}
-      >
-        <div className="flex items-center justify-between gap-3">
-          {featuredProduct ? (
-            <div className="min-w-0 flex-1">
-              <p
-                className="truncate text-xs font-semibold"
-                style={{ color: theme.colors.text }}
-              >
-                {featuredProduct.name}
-              </p>
-              <p
-                className="text-sm font-bold"
-                style={{ color: theme.colors.primary }}
-              >
-                €{featuredProduct.price.toFixed(2)}
-              </p>
-            </div>
-          ) : (
-            <p className="text-xs" style={{ color: theme.colors.textSecondary }}>
-              ModaBox LIVE
-            </p>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              if (totalItems > 0) {
-                setQuickCheckoutOpen(true);
-              } else {
-                setMobileTab('shop');
-              }
-            }}
-            className="inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold text-white"
-            style={{ backgroundColor: theme.colors.primary }}
-          >
-            <ShoppingBag className="h-4 w-4" />
-            {totalItems > 0
-              ? lang === 'bg'
-                ? `Поръчай (${totalItems})`
-                : `Checkout (${totalItems})`
-              : lang === 'bg'
-                ? 'Избери размер'
-                : 'Select Size'}
-          </button>
-        </div>
-      </div>
-
       {/* In-Page Quick Checkout Drawer (Stream stays live in background) */}
       <LiveQuickCheckoutDrawer
         isOpen={quickCheckoutOpen}
@@ -766,6 +759,13 @@ export default function LiveShoppingExperience() {
         utmParams={utmParams}
         language={lang}
         onCheckoutStarted={() => void trackEvent('checkout_start')}
+      />
+
+      {/* Opt-In Phone/Browser Notification Prompt (shown only if not subscribed) */}
+      <LiveNotificationPromptModal
+        sessionId={session?.id || null}
+        vapidPublicKey={vapidPublicKey}
+        language={lang}
       />
     </div>
   );

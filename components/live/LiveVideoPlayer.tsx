@@ -31,6 +31,8 @@ interface LiveVideoPlayerProps {
   scheduledAt?: string | null;
   language?: 'bg' | 'en';
   compact?: boolean;
+  /** On mobile (< lg), fills 100dvh edge-to-edge by default like eBay / TikTok LIVE */
+  mobileFullScreen?: boolean;
   overlay?: React.ReactNode;
   onStatusChange?: (status: PlayerConnectionState) => void;
 }
@@ -61,6 +63,7 @@ export default function LiveVideoPlayer({
   scheduledAt,
   language = 'bg',
   compact = false,
+  mobileFullScreen = false,
   overlay,
   onStatusChange,
 }: LiveVideoPlayerProps) {
@@ -74,7 +77,8 @@ export default function LiveVideoPlayer({
 
   const [state, setState] = useState<PlayerConnectionState>('idle');
   const [isMuted, setIsMuted] = useState(true);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const [isCssFullscreen, setIsCssFullscreen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [countdown, setCountdown] = useState<string>('');
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -134,14 +138,26 @@ export default function LiveVideoPlayer({
     return () => clearInterval(interval);
   }, [sessionStatus, scheduledAt, language]);
 
-  // Track fullscreen state
+  // Track native fullscreen state
   useEffect(() => {
     const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      setIsNativeFullscreen(Boolean(document.fullscreenElement));
     };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
+
+  // Lock body scroll while in CSS fullscreen mode
+  useEffect(() => {
+    if (!isCssFullscreen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [isCssFullscreen]);
+
+  const isFullscreen = isNativeFullscreen || isCssFullscreen;
 
   // Start WebRTC WHEP -> HLS fallback playback when session is LIVE
   useEffect(() => {
@@ -461,20 +477,34 @@ export default function LiveVideoPlayer({
   };
 
   const toggleFullscreen = async () => {
-    if (!containerRef.current) return;
-    try {
-      if (!document.fullscreenElement) {
-        await containerRef.current.requestFullscreen();
-      } else {
+    // Exit CSS fullscreen if active
+    if (isCssFullscreen) {
+      setIsCssFullscreen(false);
+      return;
+    }
+
+    // Exit native fullscreen if active
+    if (document.fullscreenElement) {
+      try {
         await document.exitFullscreen();
-      }
-    } catch {
-      // iOS Safari fallback on video element
-      const video = videoRef.current as any;
-      if (video?.webkitEnterFullscreen) {
-        video.webkitEnterFullscreen();
+      } catch {}
+      return;
+    }
+
+    // Try standard Fullscreen API on the container (preserves HTML overlays)
+    const el = containerRef.current;
+    if (el && typeof el.requestFullscreen === 'function') {
+      try {
+        await el.requestFullscreen();
+        return;
+      } catch {
+        // Fall through to safe CSS fullscreen
       }
     }
+
+    // iOS Safari & mobile fallback: CSS viewport fullscreen (never throws InvalidStateError
+    // and keeps the eBay-style product overlay, chat, and swipe-to-buy bar visible!)
+    setIsCssFullscreen(true);
   };
 
   const handleManualReconnect = () => {
@@ -519,20 +549,26 @@ export default function LiveVideoPlayer({
   })();
 
   const hasOverlay = Boolean(overlay);
-  const aspectClass = compact
-    ? 'aspect-video'
-    : hasOverlay
-      ? playback?.orientation === 'portrait'
-        ? 'min-h-[78dvh] sm:min-h-[600px] lg:aspect-[9/16] lg:max-h-[78vh] mx-auto'
-        : 'min-h-[76dvh] sm:min-h-[540px] lg:min-h-[580px]'
-      : playback?.orientation === 'portrait'
-        ? 'aspect-[9/16] max-h-[75vh] mx-auto'
-        : 'aspect-[4/5] sm:aspect-video';
+  const aspectClass = isCssFullscreen
+    ? 'fixed inset-0 z-40 h-[100dvh] w-screen rounded-none'
+    : compact
+      ? 'relative w-full aspect-video rounded-2xl'
+      : mobileFullScreen
+        ? playback?.orientation === 'portrait'
+          ? 'relative w-full h-[100dvh] rounded-none lg:h-auto lg:aspect-[9/16] lg:max-h-[78vh] lg:rounded-2xl mx-auto'
+          : 'relative w-full h-[100dvh] rounded-none lg:h-auto lg:min-h-[580px] lg:rounded-2xl'
+        : hasOverlay
+          ? playback?.orientation === 'portrait'
+            ? 'relative w-full min-h-[78dvh] sm:min-h-[600px] lg:aspect-[9/16] lg:max-h-[78vh] rounded-2xl mx-auto'
+            : 'relative w-full min-h-[76dvh] sm:min-h-[540px] lg:min-h-[580px] rounded-2xl'
+          : playback?.orientation === 'portrait'
+            ? 'relative w-full aspect-[9/16] max-h-[75vh] rounded-2xl mx-auto'
+            : 'relative w-full aspect-[4/5] sm:aspect-video rounded-2xl';
 
   return (
     <div
       ref={containerRef}
-      className={`relative w-full ${aspectClass} overflow-hidden rounded-2xl bg-neutral-950 text-white select-none`}
+      className={`${aspectClass} overflow-hidden bg-neutral-950 text-white select-none`}
     >
       {/* Video Element */}
       <video
@@ -547,7 +583,13 @@ export default function LiveVideoPlayer({
       />
 
       {/* Top Status & Controls Bar */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/70 via-black/30 to-transparent p-3 sm:p-4">
+      <div
+        className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/75 via-black/35 to-transparent p-3 sm:p-4 ${
+          mobileFullScreen || isCssFullscreen
+            ? 'pt-[max(3.25rem,env(safe-area-inset-top))] lg:pt-4'
+            : ''
+        }`}
+      >
         <div className="flex items-center gap-2">
           <span
             className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-wide ${

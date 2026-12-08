@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { Menu, Settings, LogOut, ShoppingCart, User as UserIcon, ChevronLeft, ChevronRight, X, Search, Shirt, Gem, Radio } from 'lucide-react';
+import { Menu, Settings, LogOut, ShoppingCart, User as UserIcon, ChevronLeft, ChevronRight, X, Search, Shirt, Gem } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -39,9 +39,9 @@ export default function Header({ isAdmin, setIsAdmin }: HeaderProps) {
   const dropdownRef = useRef<HTMLDivElement>(null);
   const hoverTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Create nav items - LIVE, Super Promo, For Him, For Her, Accessories
+  // Create nav items - Super Promo, For Him, For Her, Accessories
+  // (LIVE is intentionally hidden from header during private production testing; accessible directly at /live)
   const allNavItems = [
-    { id: 'live', label: 'LIVE', path: '/live' },
     { id: 'super-promo', label: t.superPromo || 'SUPER PROMO', path: '/super-promo' },
     { id: 'for-him', label: t.forHim, path: '/for-him' },
     { id: 'for-her', label: t.forHer, path: '/for-her' },
@@ -49,7 +49,6 @@ export default function Header({ isAdmin, setIsAdmin }: HeaderProps) {
   ];
 
   const getCurrentPage = () => {
-    if (pathname === '/live') return 'live';
     if (pathname === '/for-him') return 'for-him';
     if (pathname === '/super-promo') return 'super-promo';
     if (pathname === '/for-her') return 'for-her';
@@ -131,7 +130,7 @@ export default function Header({ isAdmin, setIsAdmin }: HeaderProps) {
 
   // Filter nav items to only show those with available categories
   const navItems = allNavItems.filter(item => {
-    if (item.id === 'super-promo' || item.id === 'live') return true;
+    if (item.id === 'super-promo') return true;
     const categories = getCategoriesForNavItem(item.id);
     return categories.length > 0;
   });
@@ -246,7 +245,6 @@ export default function Header({ isAdmin, setIsAdmin }: HeaderProps) {
   };
 
   const getNavItemIcon = (navId: string) => {
-    if (navId === 'live') return Radio;
     if (navId === 'accessories') return Gem;
     return Shirt;
   };

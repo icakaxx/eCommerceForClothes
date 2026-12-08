@@ -253,7 +253,7 @@ export default function LiveProductOverlay({
   return (
     <>
       {/* Right-Edge eBay-style Vertical Action Rail */}
-      <div className="pointer-events-auto absolute right-2.5 top-14 z-20 flex flex-col items-center gap-2 rounded-2xl bg-black/45 px-1.5 py-2.5 text-white backdrop-blur-md">
+      <div className="pointer-events-auto absolute right-2.5 top-24 lg:top-14 z-20 flex flex-col items-center gap-2 rounded-2xl bg-black/45 px-1.5 py-2.5 text-white backdrop-blur-md">
         <div className="flex flex-col items-center gap-0.5 text-[10px] font-semibold">
           <span className="flex items-center gap-1">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
@@ -301,7 +301,7 @@ export default function LiveProductOverlay({
       </div>
 
       {/* Bottom Floating Stack: Mobile Translucent Chat + eBay-Style Product Overlay Card */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2.5 pt-10 sm:p-3.5">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-2 bg-gradient-to-t from-black/90 via-black/50 to-transparent p-2.5 pt-10 pb-[max(0.85rem,env(safe-area-inset-bottom))] sm:p-3.5">
         {/* Mobile Translucent Chat Preview & Comment Input (eBay LIVE style) */}
         <div className="lg:hidden space-y-2 pr-14">
           {recentOverlayMessages.length > 0 && (

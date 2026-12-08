@@ -29,6 +29,7 @@ import {
   Sparkles,
   Loader2,
   ShieldAlert,
+  Smartphone,
 } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
 import { getAdminSession } from '@/lib/auth';
@@ -39,6 +40,7 @@ import { useTheme } from '@/context/ThemeContext';
 import LiveVideoPlayer, {
   type PlayerConnectionState,
 } from '@/components/live/LiveVideoPlayer';
+import MobileCameraBroadcaster from '@/components/live/MobileCameraBroadcaster';
 import type {
   LiveAnalyticsSummary,
   LiveChatMessage,
@@ -48,7 +50,7 @@ import type {
   LiveStreamIngestConfig,
 } from '@/lib/live/types';
 
-type StudioTab = 'studio' | 'products' | 'chat' | 'schedule' | 'analytics';
+type StudioTab = 'studio' | 'camera' | 'products' | 'chat' | 'schedule' | 'analytics';
 
 interface CatalogSearchItem {
   productId: string;
@@ -671,6 +673,7 @@ export default function AdminLiveStudioPage() {
             {(
               [
                 { id: 'studio', icon: Radio, label: lang === 'bg' ? 'Стрийм & OBS' : 'Stream & OBS' },
+                { id: 'camera', icon: Smartphone, label: lang === 'bg' ? 'iPhone / Камера' : 'iPhone / Camera' },
                 { id: 'products', icon: ShoppingBag, label: lang === 'bg' ? 'Продукти' : 'Products' },
                 { id: 'chat', icon: MessageSquare, label: lang === 'bg' ? 'Чат модерация' : 'Chat & Mod' },
                 { id: 'schedule', icon: Calendar, label: lang === 'bg' ? 'График & Известия' : 'Schedule & Alerts' },
@@ -717,6 +720,166 @@ export default function AdminLiveStudioPage() {
             </select>
           )}
         </div>
+
+        {/* TAB: IPHONE / BROWSER CAMERA (WebRTC WHIP) */}
+        {activeTab === 'camera' && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="lg:col-span-7">
+              <MobileCameraBroadcaster
+                whipPublishUrl={ingest?.whipPublishUrl || null}
+                sessionStatus={selectedSession?.status || null}
+                language={lang}
+                onGoLiveSession={async (chosenOrientation) => {
+                  if (!selectedSession) {
+                    setOrientationInput(chosenOrientation);
+                    await handleCreateSession(true);
+                    return;
+                  }
+                  await handleSessionAction('update', {
+                    orientation: chosenOrientation,
+                  });
+                  if (selectedSession.status !== 'live') {
+                    await handleSessionAction('start');
+                  }
+                }}
+                onStopLiveSession={async () => {
+                  if (selectedSession?.status === 'live') {
+                    await handleSessionAction('stop');
+                  }
+                }}
+              />
+            </div>
+
+            {/* Companion Quick Controls while Broadcasting from Phone/Browser */}
+            <div className="space-y-4 lg:col-span-5">
+              {/* Quick Pin Product */}
+              <div
+                className="rounded-2xl border p-4 space-y-3"
+                style={{
+                  backgroundColor: theme.colors.surface,
+                  borderColor: theme.colors.border,
+                }}
+              >
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold" style={{ color: theme.colors.text }}>
+                    {lang === 'bg' ? 'Бърз избор на продукт' : 'Quick Feature Product'}
+                  </h3>
+                  {activeFeatured && (
+                    <button
+                      type="button"
+                      onClick={handleUnfeatureProduct}
+                      className="text-xs font-semibold text-red-600 hover:underline"
+                    >
+                      {lang === 'bg' ? 'Свали' : 'Unpin'}
+                    </button>
+                  )}
+                </div>
+
+                {activeFeatured && (
+                  <div
+                    className="flex items-center gap-2.5 rounded-xl border p-2.5 text-xs"
+                    style={{
+                      backgroundColor: theme.colors.secondary,
+                      borderColor: theme.colors.primary,
+                    }}
+                  >
+                    <div className="relative h-10 w-8 shrink-0 overflow-hidden rounded bg-neutral-100">
+                      <Image
+                        src={activeFeatured.imageUrl}
+                        alt={activeFeatured.name}
+                        fill
+                        sizes="32px"
+                        className="object-cover"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold" style={{ color: theme.colors.text }}>
+                        {activeFeatured.name}
+                      </p>
+                      <p className="font-bold" style={{ color: theme.colors.primary }}>
+                        €{activeFeatured.price.toFixed(2)}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <input
+                  type="text"
+                  value={productQuery}
+                  onChange={(e) => setProductQuery(e.target.value)}
+                  placeholder={lang === 'bg' ? 'Търси продукт...' : 'Search product...'}
+                  className="w-full rounded-xl border px-3 py-2 text-xs"
+                  style={{
+                    backgroundColor: theme.colors.background,
+                    borderColor: theme.colors.border,
+                    color: theme.colors.text,
+                  }}
+                />
+
+                <div className="max-h-52 space-y-1.5 overflow-y-auto">
+                  {catalog.slice(0, 8).map((item) => (
+                    <div
+                      key={item.productId}
+                      className="flex items-center justify-between gap-2 rounded-xl border p-2 text-xs"
+                      style={{ borderColor: theme.colors.border }}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium" style={{ color: theme.colors.text }}>
+                          {item.name}
+                        </p>
+                        <p className="text-[11px]" style={{ color: theme.colors.textSecondary }}>
+                          €{item.price.toFixed(2)} · {lang === 'bg' ? 'Нал.' : 'Qty'}: {item.totalStock}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy || !selectedSession}
+                        onClick={() => handleFeatureProduct(item.productId)}
+                        className="shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-50"
+                        style={{ backgroundColor: theme.colors.primary }}
+                      >
+                        {lang === 'bg' ? 'Покажи' : 'Pin'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Recent Live Comments Monitor */}
+              <div
+                className="rounded-2xl border p-4 space-y-2.5"
+                style={{
+                  backgroundColor: theme.colors.surface,
+                  borderColor: theme.colors.border,
+                }}
+              >
+                <h3 className="text-sm font-semibold" style={{ color: theme.colors.text }}>
+                  {lang === 'bg' ? 'Последни коментари' : 'Live Comments'} ({messages.length})
+                </h3>
+                <div className="max-h-48 space-y-1.5 overflow-y-auto text-xs">
+                  {messages.length === 0 ? (
+                    <p style={{ color: theme.colors.textSecondary }}>
+                      {lang === 'bg' ? 'Няма коментари все още.' : 'No comments yet.'}
+                    </p>
+                  ) : (
+                    messages.slice(-8).map((m) => (
+                      <div
+                        key={m.id}
+                        className="rounded-lg px-2.5 py-1.5"
+                        style={{ backgroundColor: theme.colors.background }}
+                      >
+                        <span className="font-semibold" style={{ color: theme.colors.text }}>
+                          {m.display_name}:{' '}
+                        </span>
+                        <span style={{ color: theme.colors.text }}>{m.message}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* TAB 1: STREAM & OBS */}
         {activeTab === 'studio' && (

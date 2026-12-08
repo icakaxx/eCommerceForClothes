@@ -78,6 +78,40 @@ export default function LiveQuickCheckoutDrawer({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [completedOrderId, setCompletedOrderId] = useState<string | null>(null);
 
+  // Lock background page scroll (including iOS Safari) while checkout drawer is open
+  useEffect(() => {
+    if (!isOpen) return;
+    const savedScrollY = window.scrollY;
+    const prevBodyStyle = {
+      position: document.body.style.position,
+      top: document.body.style.top,
+      left: document.body.style.left,
+      right: document.body.style.right,
+      width: document.body.style.width,
+      overflow: document.body.style.overflow,
+    };
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.position = 'fixed';
+    document.body.style.top = `-${savedScrollY}px`;
+    document.body.style.left = '0';
+    document.body.style.right = '0';
+    document.body.style.width = '100%';
+    document.body.style.overflow = 'hidden';
+
+    return () => {
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.position = prevBodyStyle.position;
+      document.body.style.top = prevBodyStyle.top;
+      document.body.style.left = prevBodyStyle.left;
+      document.body.style.right = prevBodyStyle.right;
+      document.body.style.width = prevBodyStyle.width;
+      document.body.style.overflow = prevBodyStyle.overflow;
+      window.scrollTo(0, savedScrollY);
+    };
+  }, [isOpen]);
+
   // Auto-fill from logged-in Modabox account
   useEffect(() => {
     if (!isOpen) return;
@@ -257,16 +291,16 @@ export default function LiveQuickCheckoutDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-end lg:items-stretch">
-      {/* Light, non-blurring backdrop so the LIVE video stays sharp & watchable while checking out */}
+    <div className="fixed inset-0 z-50 flex items-end justify-end overscroll-none lg:items-stretch">
+      {/* Light, non-blurring backdrop — touch-none blocks iOS background scroll bleed */}
       <div
-        className="absolute inset-0 bg-black/15"
+        className="absolute inset-0 bg-black/25 touch-none"
         onClick={onClose}
       />
 
-      {/* Mobile: bottom sheet (leaves top ~32% open to watch the stream); Desktop: right side panel */}
+      {/* Mobile: 88dvh bottom sheet (over 85% of screen while keeping top of stream visible); Desktop: right panel */}
       <div
-        className="relative z-10 flex h-[68dvh] w-full flex-col rounded-t-3xl shadow-2xl lg:h-full lg:max-w-md lg:rounded-none"
+        className="relative z-10 flex h-[88dvh] w-full flex-col rounded-t-3xl shadow-2xl overscroll-contain lg:h-full lg:max-w-md lg:rounded-none"
         style={{ backgroundColor: theme.colors.surface }}
       >
         {/* Mobile Sheet Drag Handle */}
@@ -303,7 +337,7 @@ export default function LiveQuickCheckoutDrawer({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-5">
           {completedOrderId ? (
             <div className="flex flex-col items-center justify-center py-10 text-center">
               <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
@@ -637,7 +671,7 @@ export default function LiveQuickCheckoutDrawer({
         {/* Sticky Footer Totals + Submit */}
         {!completedOrderId && items.length > 0 && (
           <div
-            className="border-t p-4 space-y-3"
+            className="border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3"
             style={{
               borderColor: theme.colors.border,
               backgroundColor: theme.colors.surface,

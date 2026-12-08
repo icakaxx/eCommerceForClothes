@@ -108,6 +108,7 @@ export interface LiveStreamIngestConfig {
   streamPath: string;
   rtmpServerUrl: string;
   obsStreamKey: string;
+  whipPublishUrl: string;
   rawStreamKey: string;
   keyPrefix: string;
   rotatedAt: string;
