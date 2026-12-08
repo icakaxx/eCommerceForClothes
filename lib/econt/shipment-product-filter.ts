@@ -1,5 +1,92 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { orderItemProductName } from '@/lib/order-item-display';
+import { enrichOrdersWithVariantDetails } from '@/lib/enrich-order-item-variants';
+import { orderItemProductName, variantDisplayFromOrderItem } from '@/lib/order-item-display';
+import { sortSizeValues } from '@/lib/variant-stock';
+
+const ORDER_ITEM_SIZE_SELECT =
+  'orderid, productid, productvariantid, selected_size, product_variants(product_variant_property_values(value, properties(name)))';
+
+const ORDER_ITEM_SIZE_SELECT_FALLBACK =
+  'orderid, productid, productvariantid, product_variants(product_variant_property_values(value, properties(name)))';
+
+type OrderItemSizeRow = {
+  orderid: string;
+  productid?: string | null;
+  productvariantid?: string | null;
+  selected_size?: string | null;
+  product_variants?: unknown;
+};
+
+export function orderItemSizeLabel(row: {
+  selected_size?: string | null;
+  product_variants?: unknown;
+}): string {
+  const display = variantDisplayFromOrderItem(row);
+  return (display.size ?? String(row.selected_size ?? '')).trim();
+}
+
+function isMissingSelectedSizeColumn(error: { message?: string; code?: string } | null): boolean {
+  return Boolean(
+    error && /selected_size/i.test(String(error.message ?? '')) && (error as { code?: string }).code === '42703'
+  );
+}
+
+async function loadOrderItemsForSizeAnalysis(
+  supabase: SupabaseClient,
+  orderIds: string[]
+): Promise<OrderItemSizeRow[]> {
+  if (!orderIds.length) return [];
+
+  const chunks: string[][] = [];
+  for (let i = 0; i < orderIds.length; i += 200) chunks.push(orderIds.slice(i, i + 200));
+
+  const out: OrderItemSizeRow[] = [];
+  let useFallback = false;
+
+  for (const chunk of chunks) {
+    const select = useFallback ? ORDER_ITEM_SIZE_SELECT_FALLBACK : ORDER_ITEM_SIZE_SELECT;
+    const { data, error } = await supabase.from('order_items').select(select).in('orderid', chunk);
+    if (error && !useFallback && isMissingSelectedSizeColumn(error)) {
+      useFallback = true;
+      const retry = await supabase.from('order_items').select(ORDER_ITEM_SIZE_SELECT_FALLBACK).in('orderid', chunk);
+      if (retry.data?.length) {
+        out.push(
+          ...(retry.data as unknown as OrderItemSizeRow[]).map((row) => ({
+            ...row,
+            orderid: String(row.orderid),
+          }))
+        );
+      }
+      continue;
+    }
+    if (data?.length) {
+      out.push(
+        ...(data as unknown as OrderItemSizeRow[]).map((row) => ({
+          ...row,
+          orderid: String(row.orderid),
+        }))
+      );
+    }
+  }
+
+  if (out.length) {
+    await enrichOrdersWithVariantDetails(supabase, [{ order_items: out } as Record<string, unknown>]);
+  }
+
+  return out;
+}
+
+async function recentOrderIdsForShipmentWindow(
+  supabase: SupabaseClient,
+  options?: { recentOrderLimit?: number; windowStart?: string }
+): Promise<string[]> {
+  const limit = options?.recentOrderLimit ?? 800;
+  let ordersQuery = supabase.from('orders').select('orderid').order('createdat', { ascending: false });
+  if (options?.windowStart) ordersQuery = ordersQuery.gte('createdat', options.windowStart);
+  else ordersQuery = ordersQuery.limit(limit);
+  const { data: orders } = await ordersQuery;
+  return (orders ?? []).map((o) => String(o.orderid));
+}
 
 export function productTypeNameFromOrderItem(row: { products?: unknown }): string {
   const products = row.products;
@@ -16,13 +103,7 @@ export async function fetchShipmentQueueProductTypes(
   supabase: SupabaseClient,
   options?: { recentOrderLimit?: number; windowStart?: string }
 ): Promise<string[]> {
-  const limit = options?.recentOrderLimit ?? 800;
-  let ordersQuery = supabase.from('orders').select('orderid').order('createdat', { ascending: false });
-  if (options?.windowStart) ordersQuery = ordersQuery.gte('createdat', options.windowStart);
-  else ordersQuery = ordersQuery.limit(limit);
-  const { data: orders } = await ordersQuery;
-
-  const orderIds = (orders ?? []).map((o) => String(o.orderid));
+  const orderIds = await recentOrderIdsForShipmentWindow(supabase, options);
   if (!orderIds.length) return [];
 
   const { data: items } = await supabase
@@ -64,13 +145,7 @@ export async function fetchShipmentQueueProductNames(
   supabase: SupabaseClient,
   options?: { recentOrderLimit?: number; windowStart?: string }
 ): Promise<string[]> {
-  const limit = options?.recentOrderLimit ?? 800;
-  let ordersQuery = supabase.from('orders').select('orderid').order('createdat', { ascending: false });
-  if (options?.windowStart) ordersQuery = ordersQuery.gte('createdat', options.windowStart);
-  else ordersQuery = ordersQuery.limit(limit);
-  const { data: orders } = await ordersQuery;
-
-  const orderIds = (orders ?? []).map((o) => String(o.orderid));
+  const orderIds = await recentOrderIdsForShipmentWindow(supabase, options);
   if (!orderIds.length) return [];
 
   const { data: items } = await supabase
@@ -101,4 +176,44 @@ export async function orderIdsForProductName(
 
   const { data: lines } = await supabase.from('order_items').select('orderid').in('productid', productIds);
   return [...new Set((lines ?? []).map((row) => String(row.orderid)))];
+}
+
+/** Distinct size labels from recent order lines (snapshot + variant properties). */
+export async function fetchShipmentQueueSizes(
+  supabase: SupabaseClient,
+  options?: { recentOrderLimit?: number; windowStart?: string }
+): Promise<string[]> {
+  const orderIds = await recentOrderIdsForShipmentWindow(supabase, options);
+  if (!orderIds.length) return [];
+
+  const items = await loadOrderItemsForSizeAnalysis(supabase, orderIds);
+  const sizes = new Set<string>();
+  for (const row of items) {
+    const label = orderItemSizeLabel(row);
+    if (label) sizes.add(label);
+  }
+
+  return sortSizeValues([...sizes]);
+}
+
+/** Order IDs with at least one line in the given size (case-insensitive). */
+export async function orderIdsForSizeValue(
+  supabase: SupabaseClient,
+  sizeValue: string,
+  options?: { recentOrderLimit?: number; windowStart?: string }
+): Promise<string[]> {
+  const want = sizeValue.trim().toLowerCase();
+  if (!want) return [];
+
+  const orderIds = await recentOrderIdsForShipmentWindow(supabase, options);
+  if (!orderIds.length) return [];
+
+  const items = await loadOrderItemsForSizeAnalysis(supabase, orderIds);
+  const matches = new Set<string>();
+  for (const row of items) {
+    const label = orderItemSizeLabel(row);
+    if (label.toLowerCase() === want) matches.add(String(row.orderid));
+  }
+
+  return [...matches];
 }

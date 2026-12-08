@@ -13,7 +13,7 @@ import { getAdminSession } from '@/lib/auth';
 import { adminAuthHeaders } from '@/lib/admin-auth-headers';
 import { formatEur, parseMoney, roundMoney } from '@/lib/econt/money';
 import { formatAdminOrderItemLine, variantDisplayFromOrderItem, orderItemProductName } from '@/lib/order-item-display';
-import { productTypeNameFromOrderItem } from '@/lib/econt/shipment-product-filter';
+import { orderItemSizeLabel, productTypeNameFromOrderItem } from '@/lib/econt/shipment-product-filter';
 
 type Tab = 'labels' | 'products' | 'senders';
 
@@ -180,6 +180,8 @@ export default function AdminShipmentsPage() {
   const [stockFilter, setStockFilter] = useState('');
   const [productNameOptions, setProductNameOptions] = useState<string[]>([]);
   const [productTypeOptions, setProductTypeOptions] = useState<string[]>([]);
+  const [sizeOptions, setSizeOptions] = useState<string[]>([]);
+  const [sizeFilter, setSizeFilter] = useState('');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize] = useState(30);
@@ -225,6 +227,7 @@ export default function AdminShipmentsPage() {
     });
     if (stockFilter.startsWith('type:')) params.set('productType', stockFilter.slice(5));
     else if (stockFilter.startsWith('product:')) params.set('product', stockFilter.slice(8));
+    if (sizeFilter) params.set('size', sizeFilter);
     const res = await fetch(`/api/admin/econt/shipments?${params}`, { headers: await adminAuthHeaders() });
     const data = await res.json();
     if (data.success) {
@@ -233,11 +236,12 @@ export default function AdminShipmentsPage() {
       setLatestCreated(data.latestCreated ?? null);
       if (Array.isArray(data.productNames)) setProductNameOptions(data.productNames);
       if (Array.isArray(data.productTypeNames)) setProductTypeOptions(data.productTypeNames);
+      if (Array.isArray(data.sizeNames)) setSizeOptions(data.sizeNames);
       setTotal(Number(data.total ?? 0));
       setTotalPages(Number(data.totalPages ?? 0));
     }
     setLoading(false);
-  }, [filter, stockFilter, q, page, days, pageSize]);
+  }, [filter, stockFilter, sizeFilter, q, page, days, pageSize]);
 
   const loadProducts = useCallback(async () => {
     setLoading(true);
@@ -549,6 +553,22 @@ export default function AdminShipmentsPage() {
               </select>
               <select
                 className="rounded-lg border px-3 py-2 text-sm"
+                value={sizeFilter}
+                onChange={(e) => {
+                  setSizeFilter(e.target.value);
+                  setPage(1);
+                }}
+                title="Филтрирай поръчки с поне един ред в избрания размер"
+              >
+                <option value="">Всички размери</option>
+                {sizeOptions.map((label) => (
+                  <option key={`size:${label}`} value={label}>
+                    Размер {label}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="rounded-lg border px-3 py-2 text-sm"
                 value={days}
                 onChange={(e) => {
                   setDays(Number(e.target.value));
@@ -599,14 +619,21 @@ export default function AdminShipmentsPage() {
                   ) : null}
                 </>
               ) : null}
-              {stockFilter ? (
+              {stockFilter || sizeFilter ? (
                 <>
                   {' '}
                   · филтър:{' '}
                   <strong>
-                    {stockFilter.startsWith('type:')
-                      ? `категория „${stockFilter.slice(5)}“`
-                      : `артикул „${stockFilter.slice(8)}“`}
+                    {[
+                      stockFilter.startsWith('type:')
+                        ? `категория „${stockFilter.slice(5)}“`
+                        : stockFilter.startsWith('product:')
+                          ? `артикул „${stockFilter.slice(8)}“`
+                          : null,
+                      sizeFilter ? `размер „${sizeFilter}“` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' + ')}
                   </strong>
                 </>
               ) : null}
@@ -711,9 +738,13 @@ export default function AdminShipmentsPage() {
                               const line = formatAdminOrderItemLine(item, formatEur);
                               const itemName = orderItemProductName(item);
                               const typeName = productTypeNameFromOrderItem(item);
+                              const lineSize = orderItemSizeLabel(item) || null;
                               const highlight =
                                 (stockFilter.startsWith('product:') && itemName === stockFilter.slice(8)) ||
-                                (stockFilter.startsWith('type:') && typeName === stockFilter.slice(5));
+                                (stockFilter.startsWith('type:') && typeName === stockFilter.slice(5)) ||
+                                (sizeFilter &&
+                                  lineSize &&
+                                  lineSize.toLowerCase() === sizeFilter.toLowerCase());
                               return (
                                 <li
                                   key={idx}
