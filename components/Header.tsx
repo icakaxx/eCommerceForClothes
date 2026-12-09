@@ -39,7 +39,8 @@ export default function Header({ isAdmin, setIsAdmin }: HeaderProps) {
   const dropdownRef = useRef<HTMLDivElement>(null);
   const hoverTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Create nav items - For Him, For Her, Accessories
+  // Create nav items - Super Promo, For Him, For Her, Accessories
+  // (LIVE is intentionally hidden from header during private production testing; accessible directly at /live)
   const allNavItems = [
     { id: 'super-promo', label: t.superPromo || 'SUPER PROMO', path: '/super-promo' },
     { id: 'for-him', label: t.forHim, path: '/for-him' },

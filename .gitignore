@@ -39,3 +39,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# local MediaMTX binary
+infrastructure/streaming/mediamtx.exe
+infrastructure/streaming/*.zip
+

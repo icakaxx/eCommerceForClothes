@@ -21,6 +21,15 @@ export const adminSearchIndex: SearchableItem[] = [
     keywords: ['dashboard', 'overview', 'home', 'main', 'табло', 'начало']
   },
   {
+    id: 'live-studio',
+    type: 'page',
+    path: '/admin/live',
+    title: 'LIVE Studio',
+    titleBg: 'LIVE Студио',
+    description: 'Управление на LIVE излъчвания, OBS стрийм, продукти, чат модерация и аналитика',
+    keywords: ['live', 'stream', 'obs', 'mediamtx', 'chat', 'на живо', 'студио', 'стрийм', 'чат']
+  },
+  {
     id: 'dashboard-key-metrics',
     type: 'section',
     path: '/admin',

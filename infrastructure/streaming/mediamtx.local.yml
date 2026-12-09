@@ -1,0 +1,46 @@
+# Local Windows/macOS/Linux native MediaMTX configuration (no Docker required)
+# Run with: .\mediamtx.exe mediamtx.local.yml
+
+logLevel: info
+logDestinations: [stdout]
+
+api: yes
+apiAddress: 127.0.0.1:9997
+
+authMethod: http
+authHTTPAddress: http://localhost:3000/api/live/stream-auth
+authHTTPExclude:
+  - action: read
+    path: ~^modabox-.*$
+  - action: playback
+    path: ~^modabox-.*$
+
+rtmp: yes
+rtmpAddress: :1935
+rtmpEncryption: "no"
+
+rtsp: no
+srt: no
+
+webrtc: yes
+webrtcAddress: :8889
+webrtcAllowOrigin: '*'
+webrtcLocalUDPAddress: :8189
+webrtcLocalTCPAddress: :8189
+webrtcIPsFromInterfaces: yes
+webrtcAdditionalHosts:
+  - 127.0.0.1
+
+hls: yes
+hlsAddress: :8888
+hlsAllowOrigin: '*'
+hlsVariant: lowLatency
+hlsSegmentCount: 7
+hlsSegmentDuration: 1s
+hlsPartDuration: 200ms
+hlsDirectory: ''
+
+paths:
+  "~^modabox-[a-z0-9-]+$":
+    source: publisher
+    overridePublisher: no

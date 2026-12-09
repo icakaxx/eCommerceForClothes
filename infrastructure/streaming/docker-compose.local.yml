@@ -1,0 +1,15 @@
+# Local development override (no public domain or TLS required)
+# Run with: docker compose -f docker-compose.yml -f docker-compose.local.yml up mediamtx
+services:
+  mediamtx:
+    environment:
+      MTX_WEBRTCADDITIONALHOSTS: 127.0.0.1
+      MTX_AUTHHTTPADDRESS: http://host.docker.internal:3000/api/live/stream-auth
+    ports:
+      - "1935:1935"
+      - "8888:8888"
+      - "8889:8889"
+      - "8189:8189/udp"
+      - "8189:8189/tcp"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

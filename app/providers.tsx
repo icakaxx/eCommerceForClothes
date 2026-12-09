@@ -15,6 +15,7 @@ import HtmlLangSync from '@/components/HtmlLangSync';
 import VercelAnalyticsFlags from '@/components/VercelAnalyticsFlags';
 import VercelAnalytics from '@/components/VercelAnalytics';
 import MaintenanceMode from '@/components/MaintenanceMode';
+import PwaRegistrar from '@/components/PwaRegistrar';
 
 function InnerProviders({ children }: { children: React.ReactNode }) {
   const { error: storeSettingsError, isLoading: storeSettingsLoading } = useStoreSettings();
@@ -39,6 +40,7 @@ function InnerProviders({ children }: { children: React.ReactNode }) {
                     <SiteWelcomeBanners />
                     <AnalyticsTracker />
                     <VercelAnalytics />
+                    <PwaRegistrar />
                   </ProductProvider>
                 </PropertiesProvider>
               </ProductTypeProvider>

@@ -20,5 +20,6 @@ Run **`../schema.txt`** first for a fresh database, then apply migrations below 
 | `migration-create-favorite-products.sql` | Favorites |
 | `migration-create-users-table.sql` | Storefront users |
 | `migration-update-store-contact-email.sql` | Store contact email |
+| `migration-add-live-shopping.sql` | Modabox LIVE sessions, credentials, featured products, chat, moderation, analytics, notifications & order attribution |
 
 Copy each file’s contents into the Supabase SQL Editor and run once.
