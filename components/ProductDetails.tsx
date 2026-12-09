@@ -16,6 +16,8 @@ import {
   LOW_STOCK_MAX,
   findSameSizeAlternatives,
   findSizePropertyKey,
+  isSizePropertyKey,
+  sortSizeValues,
   findVariantForExactOptions,
   getOptionStockQuantity,
   getOptionStockStatus,
@@ -689,7 +691,10 @@ export default function ProductDetails({ product, superPromo, onVariantChange, h
                 {displayName}
               </label>
               <div className="flex flex-wrap gap-2">
-                {Array.from(values).map((value) => {
+                {(isSizePropertyKey(propertyNameKey, displayName)
+                  ? sortSizeValues(Array.from(values))
+                  : [...values].sort((a, b) => a.localeCompare(b, 'bg'))
+                ).map((value) => {
                   const isSelected = selectedOptions[propertyNameKey] === value;
                   const optionQty = getOptionStockQuantity(
                     variants,

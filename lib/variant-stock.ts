@@ -2,7 +2,45 @@ import { Product } from '@/lib/data';
 
 export const LOW_STOCK_MAX = 3;
 
+/** Standard clothing size sort order (smallest → largest). */
 const SIZE_ORDER = ['xxs', 'xs', 's', 'm', 'l', 'xl', 'xxl', 'xxxl', '2xl', '3xl', '4xl', '5xl'];
+
+const SIZE_LABEL_ALIASES: Record<string, string> = {
+  '2xl': 'xxl',
+  '3xl': 'xxxl',
+  xsmall: 'xs',
+  small: 's',
+  medium: 'm',
+  large: 'l',
+  xlarge: 'xl',
+  xxlarge: 'xxl',
+  extrasmall: 'xs',
+  extralarge: 'xl',
+};
+
+const SIZE_STANDARD_DISPLAY: Record<string, string> = {
+  xxs: 'XXS',
+  xs: 'XS',
+  s: 'S',
+  m: 'M',
+  l: 'L',
+  xl: 'XL',
+  xxl: 'XXL',
+  xxxl: 'XXXL',
+  '2xl': '2XL',
+  '3xl': '3XL',
+  '4xl': '4XL',
+  '5xl': '5XL',
+};
+
+/** Normalize size labels for consistent sort order (XS → S → M → L → XL → XXL, …). */
+export function normalizeSizeLabelForSort(raw: string): string {
+  let s = raw.trim().toLowerCase();
+  s = s.replace(/^(размер|size)\s*[:.\-]?\s*/iu, '');
+  s = s.replace(/\s+/g, '');
+  if (!s) return '';
+  return SIZE_LABEL_ALIASES[s] ?? s;
+}
 
 export type OptionStockStatus = 'in_stock' | 'low_stock' | 'out_of_stock' | 'untracked';
 
@@ -198,9 +236,9 @@ export function productHasSizeInStock(product: Product, sizeValue: string): bool
   });
 }
 
-function compareSizeValues(a: string, b: string): number {
-  const aKey = a.trim().toLowerCase();
-  const bKey = b.trim().toLowerCase();
+export function compareSizeLabels(a: string, b: string): number {
+  const aKey = normalizeSizeLabelForSort(a);
+  const bKey = normalizeSizeLabelForSort(b);
   const aIndex = SIZE_ORDER.indexOf(aKey);
   const bIndex = SIZE_ORDER.indexOf(bKey);
 
@@ -208,11 +246,21 @@ function compareSizeValues(a: string, b: string): number {
   if (aIndex !== -1) return -1;
   if (bIndex !== -1) return 1;
 
-  const aNum = parseFloat(a);
-  const bNum = parseFloat(b);
+  const aNum = parseFloat(aKey);
+  const bNum = parseFloat(bKey);
   if (!Number.isNaN(aNum) && !Number.isNaN(bNum)) return aNum - bNum;
 
-  return a.localeCompare(b, 'bg');
+  return a.trim().localeCompare(b.trim(), 'bg');
+}
+
+function compareSizeValues(a: string, b: string): number {
+  return compareSizeLabels(a, b);
+}
+
+function preferredSizeDisplay(raw: string): string {
+  const key = normalizeSizeLabelForSort(raw);
+  if (key && SIZE_STANDARD_DISPLAY[key]) return SIZE_STANDARD_DISPLAY[key];
+  return raw.trim();
 }
 
 export function getVariantSizeLabel(variant: any): string | null {
@@ -264,8 +312,18 @@ export function countProductsWithSizeInStock(products: Product[], sizeValue: str
   return products.filter((product) => productHasSizeInStock(product, sizeValue)).length;
 }
 
+/** Deduplicate equivalent sizes (e.g. 2XL/XXL) and sort XS → S → M → L → XL → XXL → …. */
 export function sortSizeValues(values: string[]): string[] {
-  return [...values].sort(compareSizeValues);
+  const byKey = new Map<string, string>();
+  for (const raw of values) {
+    const trimmed = String(raw ?? '').trim();
+    if (!trimmed) continue;
+    const key = normalizeSizeLabelForSort(trimmed);
+    if (!key) continue;
+    const display = preferredSizeDisplay(trimmed);
+    if (!byKey.has(key)) byKey.set(key, display);
+  }
+  return [...byKey.values()].sort(compareSizeValues);
 }
 
 export function findSameSizeAlternatives(

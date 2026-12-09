@@ -15,6 +15,7 @@ import {
   orderIdsForSizeValue,
 } from '@/lib/econt/shipment-product-filter';
 import { enrichOrdersWithVariantDetails } from '@/lib/enrich-order-item-variants';
+import { orderIdsMatchingShipmentSearch } from '@/lib/econt/shipment-queue-search';
 
 function labelState(shipment: Record<string, unknown> | null | undefined) {
   if (!shipment) return 'without_label';
@@ -170,7 +171,39 @@ export async function GET(request: NextRequest) {
       .limit(3000);
 
     if (dateTo) idQuery = idQuery.lte('createdat', `${dateTo}T23:59:59`);
-    if (q) idQuery = idQuery.ilike('orderid', `%${q}%`);
+
+    if (q) {
+      const searchOrderIds = await orderIdsMatchingShipmentSearch(supabaseAdmin, q, windowStart, dateTo);
+      if (!searchOrderIds.length) {
+        return NextResponse.json({
+          success: true,
+          environment: getEcontRuntimeEnv(),
+          summary: {
+            withoutLabel: 0,
+            pendingValidation: 0,
+            readyToCreate: 0,
+            created: 0,
+            errors: 0,
+          },
+          latestCreated: null,
+          page,
+          pageSize,
+          total: 0,
+          totalPages: 0,
+          days,
+          windowStart,
+          rows: [],
+          productNames,
+          productTypeNames,
+          sizeNames,
+          productFilter: product || null,
+          productTypeFilter: productType || null,
+          sizeFilter: size || null,
+          searchQuery: q,
+        });
+      }
+      idQuery = idQuery.in('orderid', searchOrderIds);
+    }
 
     const stockFilterActive = productType || product || size;
     if (stockFilterActive) {
