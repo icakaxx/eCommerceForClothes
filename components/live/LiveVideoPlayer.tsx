@@ -734,7 +734,7 @@ export default function LiveVideoPlayer({
           type="button"
           onClick={toggleMute}
           className={`absolute left-1/2 z-20 -translate-x-1/2 inline-flex items-center gap-2 rounded-full bg-black/75 px-4 py-2 text-xs font-semibold text-white shadow-lg ring-1 ring-white/25 backdrop-blur-md transition hover:bg-black/90 ${
-            hasOverlay ? 'top-14' : 'bottom-14'
+            mobileFullScreen ? 'top-24 lg:top-14' : hasOverlay ? 'top-14' : 'bottom-14'
           }`}
         >
           <VolumeX className="h-4 w-4" />

@@ -21,5 +21,6 @@ Run **`../schema.txt`** first for a fresh database, then apply migrations below 
 | `migration-create-users-table.sql` | Storefront users |
 | `migration-update-store-contact-email.sql` | Store contact email |
 | `migration-add-live-shopping.sql` | Modabox LIVE sessions, credentials, featured products, chat, moderation, analytics, notifications & order attribution |
+| `migration-add-live-chat-flags.sql` | Auto-moderation flag columns (`is_flagged`, `flag_reason`) on `live_chat_messages` |
 
 Copy each file’s contents into the Supabase SQL Editor and run once.

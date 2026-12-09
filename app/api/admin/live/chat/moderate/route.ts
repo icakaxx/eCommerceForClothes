@@ -12,6 +12,10 @@ const moderateSchema = z.discriminatedUnion('action', [
     messageId: z.string().uuid(),
   }),
   z.object({
+    action: z.literal('dismiss_flag'),
+    messageId: z.string().uuid(),
+  }),
+  z.object({
     action: z.literal('pin'),
     sessionId: z.string().uuid(),
     messageId: z.string().uuid(),
@@ -74,19 +78,49 @@ export async function POST(request: NextRequest) {
 
       if (data.action === 'delete') {
         // Blank out message text so Realtime UPDATE broadcasts instant removal without leaking moderated text
-        const { error } = await supabaseAdmin
+        let { error } = await supabaseAdmin
           .from('live_chat_messages')
           .update({
             is_moderated: true,
             is_pinned: false,
+            is_flagged: false,
             message: '[removed]',
             moderated_by: admin.id,
           })
           .eq('id', data.messageId);
 
+        if (error && /is_flagged/i.test(String(error.message ?? ''))) {
+          const retry = await supabaseAdmin
+            .from('live_chat_messages')
+            .update({
+              is_moderated: true,
+              is_pinned: false,
+              message: '[removed]',
+              moderated_by: admin.id,
+            })
+            .eq('id', data.messageId);
+          error = retry.error;
+        }
+
         if (error) {
           logger.error('Failed to moderate chat message', error);
           return NextResponse.json({ success: false, error: 'Failed to delete message' }, { status: 500 });
+        }
+        return NextResponse.json({ success: true });
+      }
+
+      if (data.action === 'dismiss_flag') {
+        const { error } = await supabaseAdmin
+          .from('live_chat_messages')
+          .update({
+            is_flagged: false,
+            flag_reason: null,
+          })
+          .eq('id', data.messageId);
+
+        if (error && !/is_flagged|flag_reason/i.test(String(error.message ?? ''))) {
+          logger.error('Failed to dismiss chat flag', error);
+          return NextResponse.json({ success: false, error: 'Failed to dismiss flag' }, { status: 500 });
         }
         return NextResponse.json({ success: true });
       }

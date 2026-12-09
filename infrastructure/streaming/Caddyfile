@@ -15,16 +15,35 @@
         respond 204
     }
 
-    # WebRTC WHEP signaling endpoints: https://stream.modabox.eu/webrtc/<path>/whep
+    # WebRTC WHEP & WHIP signaling endpoints: https://stream.modabox.eu/webrtc/<path>/whep|whip
     handle_path /webrtc/* {
         reverse_proxy mediamtx:8889 {
             flush_interval -1
+            header_down -Access-Control-Allow-Origin
+            header_down -Access-Control-Allow-Methods
+            header_down -Access-Control-Allow-Headers
+            header_down -Access-Control-Expose-Headers
         }
     }
 
     # HLS fallback playlists & segments: https://stream.modabox.eu/hls/<path>/index.m3u8
     handle_path /hls/* {
-        reverse_proxy mediamtx:8888
+        reverse_proxy mediamtx:8888 {
+            header_down -Access-Control-Allow-Origin
+            header_down -Access-Control-Allow-Methods
+            header_down -Access-Control-Allow-Headers
+            header_down -Access-Control-Expose-Headers
+        }
+    }
+
+    # Protected admin-only recordings (last 3 MP4 broadcasts, accessed via Next.js /api/admin/live/recordings)
+    handle_path /recordings/* {
+        @denied not header X-Recordings-Token {$RECORDINGS_ACCESS_TOKEN}
+        respond @denied 401
+        root * /srv/recordings
+        file_server {
+            browse
+        }
     }
 
     # Health check endpoint

@@ -100,6 +100,8 @@ export interface LiveChatMessage {
   is_host: boolean;
   is_pinned: boolean;
   is_moderated: boolean;
+  is_flagged?: boolean;
+  flag_reason?: string | null;
   created_at: string;
 }
 

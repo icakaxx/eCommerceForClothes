@@ -124,3 +124,21 @@ Before production launch:
 3. Disconnect OBS network for 10 seconds and reconnect — verify automatic player recovery.
 4. Monitor VPS outbound bandwidth and CPU with `docker stats` and `nload` / `vnstat`.
 5. Test rotating the stream key in `/admin/live` and confirm the old key is rejected (`401`) on next publish attempt.
+
+---
+
+## 7. Automatic Stream Recording (Keep Last 3 Broadcasts)
+
+MediaMTX records each LIVE broadcast as a single `.mp4` file under `./recordings/<path>/` (zero CPU transcoding; ~1.1 GB per hour at 2.5 Mbps).
+
+Install the 1-minute host cron job on the VPS to keep only the **3 newest streams** and automatically delete the 1st when a 4th is saved:
+
+```bash
+chmod +x /opt/modabox-stream/prune-recordings.sh
+(crontab -l 2>/dev/null | grep -v prune-recordings.sh; echo "* * * * * /opt/modabox-stream/prune-recordings.sh /opt/modabox-stream/recordings 3") | crontab -
+```
+
+To download a recording to your PC later:
+```powershell
+scp root@<VPS_IP>:/opt/modabox-stream/recordings/modabox-live/*.mp4 .
+```
