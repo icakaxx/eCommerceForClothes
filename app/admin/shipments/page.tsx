@@ -14,6 +14,7 @@ import { adminAuthHeaders } from '@/lib/admin-auth-headers';
 import { formatEur, parseMoney, roundMoney } from '@/lib/econt/money';
 import { formatAdminOrderItemLine, variantDisplayFromOrderItem, orderItemProductName } from '@/lib/order-item-display';
 import { orderItemSizeLabel, productTypeNameFromOrderItem } from '@/lib/econt/shipment-product-filter';
+import { sortSizeValues } from '@/lib/variant-stock';
 
 type Tab = 'labels' | 'products' | 'senders';
 
@@ -236,7 +237,7 @@ export default function AdminShipmentsPage() {
       setLatestCreated(data.latestCreated ?? null);
       if (Array.isArray(data.productNames)) setProductNameOptions(data.productNames);
       if (Array.isArray(data.productTypeNames)) setProductTypeOptions(data.productTypeNames);
-      if (Array.isArray(data.sizeNames)) setSizeOptions(data.sizeNames);
+      if (Array.isArray(data.sizeNames)) setSizeOptions(sortSizeValues(data.sizeNames));
       setTotal(Number(data.total ?? 0));
       setTotalPages(Number(data.totalPages ?? 0));
     }

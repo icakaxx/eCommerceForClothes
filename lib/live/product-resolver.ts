@@ -7,7 +7,7 @@ import {
   getDiscountPercentFromPrices,
   normalizePromoDiscountPercent,
 } from '@/lib/product-promo';
-import { isSizePropertyKey } from '@/lib/variant-stock';
+import { compareSizeLabels, isSizePropertyKey } from '@/lib/variant-stock';
 import type { LiveFeaturedProduct, LiveFeaturedVariant } from './types';
 
 function inferCategory(rfProductTypeId?: number | null): 'clothes' | 'shoes' | 'accessories' {
@@ -214,6 +214,6 @@ export async function resolveLiveFeaturedProduct(
     totalStock,
     inStock: variants.length === 0 ? true : variants.some((v) => !v.trackquantity || v.quantity > 0),
     variants,
-    availableSizes: Array.from(sizeMap.values()),
+    availableSizes: Array.from(sizeMap.values()).sort((a, b) => compareSizeLabels(a.size, b.size)),
   };
 }
