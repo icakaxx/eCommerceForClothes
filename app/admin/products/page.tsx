@@ -60,6 +60,7 @@ interface Product {
   sku?: string;
   description?: string;
   producttypeid: string;
+  producttypeids?: string[];
   /** Hidden from storefront (out of stock / temporarily unavailable). */
   isdisabled?: boolean;
   /** Shown greyed out on shop as awaiting restock. */
@@ -108,6 +109,7 @@ export default function ProductsPage() {
     description: '',
     rfproducttypeid: 1, // Default to 1 (For Him)
     producttypeid: '',
+    additionalProductTypeIds: [] as string[],
     isfeatured: false,
     isdisabled: false,
     awaitingrestock: false,
@@ -157,7 +159,10 @@ export default function ProductsPage() {
   // Filter products by type
   const filteredProducts = selectedProductTypeFilter === 'all' 
     ? products 
-    : products.filter(product => product.producttypeid === selectedProductTypeFilter);
+    : products.filter(product =>
+        product.producttypeid === selectedProductTypeFilter ||
+        product.producttypeids?.includes(selectedProductTypeFilter)
+      );
 
   // Pagination calculations (using filtered products)
   const totalPages = Math.ceil(filteredProducts.length / itemsPerPage);
@@ -324,6 +329,7 @@ export default function ProductsPage() {
           sku: p.sku || '',
           description: p.description || '',
           producttypeid: p.producttypeid || '',
+        producttypeids: Array.isArray(p.producttypeids) ? p.producttypeids : [p.producttypeid].filter(Boolean),
           isdisabled: p.isdisabled === true,
           awaitingrestock: p.awaitingrestock === true,
           promodiscountpercent:
@@ -529,6 +535,7 @@ export default function ProductsPage() {
         description: formData.description || null,
         rfproducttypeid: formData.rfproducttypeid,
         producttypeid: formData.producttypeid,
+        additionalProductTypeIds: formData.additionalProductTypeIds,
         isfeatured: formData.isfeatured || false,
         isdisabled: formData.isdisabled === true,
         awaitingrestock: formData.awaitingrestock === true,
@@ -556,7 +563,7 @@ export default function ProductsPage() {
         setTimeout(() => {
           setShowModal(false);
           setShowCompleteAnimation(false);
-          setFormData({ name: '', sku: '', description: '', rfproducttypeid: 1, producttypeid: '', isfeatured: false, isdisabled: false, awaitingrestock: false, hasPromo: false, promodiscountpercent: '', propertyvalues: {} });
+          setFormData({ name: '', sku: '', description: '', rfproducttypeid: 1, producttypeid: '', additionalProductTypeIds: [], isfeatured: false, isdisabled: false, awaitingrestock: false, hasPromo: false, promodiscountpercent: '', propertyvalues: {} });
           setEditingProduct(null);
           setVariants([]);
           setVariantDisplayValues({});
@@ -600,6 +607,9 @@ export default function ProductsPage() {
           description: fullProduct.description || '',
           rfproducttypeid: fullProduct.rfproducttypeid || 1,
           producttypeid: fullProduct.producttypeid,
+          additionalProductTypeIds: Array.isArray(fullProduct.additionalProductTypeIds)
+            ? fullProduct.additionalProductTypeIds
+            : [],
           isfeatured: fullProduct.isfeatured || false,
           isdisabled: fullProduct.isdisabled === true,
           awaitingrestock: fullProduct.awaitingrestock === true,
@@ -870,7 +880,11 @@ export default function ProductsPage() {
   const [productTypeProperties, setProductTypeProperties] = useState<Property[]>([]);
 
   const handleProductTypeChange = async (productTypeId: string) => {
-    setFormData(prev => ({ ...prev, producttypeid: productTypeId }));
+    setFormData(prev => ({
+      ...prev,
+      producttypeid: productTypeId,
+      additionalProductTypeIds: prev.additionalProductTypeIds.filter((id) => id !== productTypeId),
+    }));
 
     // Load properties for selected product type
     if (productTypeId) {
@@ -1104,6 +1118,7 @@ export default function ProductsPage() {
       description: '',
       rfproducttypeid: 1,
       producttypeid: '',
+      additionalProductTypeIds: [],
       isfeatured: false,
       isdisabled: false,
       awaitingrestock: false,
@@ -1651,7 +1666,8 @@ export default function ProductsPage() {
                         setFormData({ 
                           ...formData, 
                           rfproducttypeid: newRfProductTypeId,
-                          producttypeid: '' // Reset product type when main category changes
+                          producttypeid: '',
+                          additionalProductTypeIds: [],
                         });
                         setProductTypeProperties([]);
                         setSelectedPropertyValues({});
@@ -1682,7 +1698,7 @@ export default function ProductsPage() {
                   </div>
                   <div>
                     <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1">
-                      {language === 'bg' ? 'Категория' : 'Product Type'}
+                      {language === 'bg' ? 'Основна продуктова категория' : 'Primary product category'}
                     </label>
                     <select
                       value={formData.producttypeid}
@@ -1698,7 +1714,54 @@ export default function ProductsPage() {
                         </option>
                       ))}
                     </select>
+                    <p className="mt-1 text-xs text-gray-500">
+                      {language === 'bg'
+                        ? 'Тази категория определя характеристиките и вариантите.'
+                        : 'This category controls properties and variants.'}
+                    </p>
                   </div>
+                  {formData.producttypeid && (
+                    <div>
+                      <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-2">
+                        {language === 'bg' ? 'Допълнителни категории (по избор)' : 'Additional categories (optional)'}
+                      </label>
+                      <div className="max-h-44 space-y-1 overflow-y-auto rounded-md border border-gray-300 p-3">
+                        {productTypes
+                          .filter((pt) => {
+                            const hasChildren = productTypes.some(
+                              (child) => child.parent_producttypeid === pt.producttypeid
+                            );
+                            return !hasChildren && pt.producttypeid !== formData.producttypeid;
+                          })
+                          .map((pt) => {
+                            const checked = formData.additionalProductTypeIds.includes(pt.producttypeid);
+                            return (
+                              <label key={pt.producttypeid} className="flex cursor-pointer items-center gap-2 text-sm">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    setFormData((prev) => ({
+                                      ...prev,
+                                      additionalProductTypeIds: checked
+                                        ? prev.additionalProductTypeIds.filter((id) => id !== pt.producttypeid)
+                                        : [...prev.additionalProductTypeIds, pt.producttypeid],
+                                    }))
+                                  }
+                                  className="h-4 w-4 rounded border-gray-300"
+                                />
+                                <span>{pt.name}</span>
+                              </label>
+                            );
+                          })}
+                      </div>
+                      <p className="mt-1 text-xs text-gray-500">
+                        {language === 'bg'
+                          ? 'Продуктът ще се показва във всички избрани категории.'
+                          : 'The product will appear in every selected category.'}
+                      </p>
+                    </div>
+                  )}
                   <div>
                     <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1">
                       {language === 'bg' ? 'Описание' : 'Description'}

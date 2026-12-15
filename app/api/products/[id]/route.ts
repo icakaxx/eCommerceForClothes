@@ -5,6 +5,10 @@ import { isVerifiedAdminRequest } from '@/lib/api/is-verified-admin-request';
 import { normalizePromoDiscountPercent } from '@/lib/product-promo';
 import { logger } from '@/lib/logger';
 import { apiErrorResponse } from '@/lib/api-error';
+import {
+  loadProductCategoryIds,
+  syncProductCategoryMemberships,
+} from '@/lib/product-category-memberships';
 
 // Ensure SKUs are unique by checking database and generating alternatives if needed
 async function ensureUniqueSKUs(variants: any[], supabase: any) {
@@ -244,6 +248,11 @@ export async function GET(
     const category = categoryMap[product.ProductType?.Code?.toLowerCase() || ''] || 'clothes';
     
     const promoRaw = (product as { promodiscountpercent?: number | null }).promodiscountpercent;
+    const productTypeIds = await loadProductCategoryIds(
+      supabase as any,
+      product.productid,
+      product.producttypeid
+    );
     const legacyProduct = {
       // New schema fields
       productid: product.productid,
@@ -252,6 +261,8 @@ export async function GET(
       description: product.description,
       subtitle: product.subtitle || '', // Add subtitle field
       producttypeid: product.producttypeid,
+      producttypeids: productTypeIds,
+      additionalProductTypeIds: productTypeIds.filter((id) => id !== product.producttypeid),
       rfproducttypeid: (product as { rfproducttypeid?: number }).rfproducttypeid || 1,
       isfeatured: !!(product as { isfeatured?: boolean }).isfeatured,
       isdisabled: !!(product as { isdisabled?: boolean }).isdisabled,
@@ -313,7 +324,21 @@ export async function PUT(
       promodiscountpercent,
       Variants = [],
     } = body;
+    const additionalProductTypeIds = Array.isArray(body.additionalProductTypeIds)
+      ? body.additionalProductTypeIds
+      : [];
     const productImages = Array.isArray(body.productImages) ? body.productImages.filter(Boolean) : [];
+
+    const { error: categoryTableError } = await supabase
+      .from('product_product_types')
+      .select('productid')
+      .limit(1);
+    if (categoryTableError) {
+      return NextResponse.json(
+        { error: 'Multi-category database migration is required before saving products.' },
+        { status: 503 }
+      );
+    }
 
 
     // Ensure SKUs are unique before creating variants
@@ -363,6 +388,17 @@ export async function PUT(
     if (productError) {
       logger.error('Error updating product', productError);
       return apiErrorResponse({ code: 'PRODUCT_SAVE_FAILED', status: 500, error: productError });
+    }
+
+    const categorySync = await syncProductCategoryMemberships(
+      supabase as any,
+      id,
+      producttypeid,
+      additionalProductTypeIds
+    );
+    if (categorySync.available && categorySync.error) {
+      logger.error('Error saving product category memberships', categorySync.error);
+      return apiErrorResponse({ code: 'PRODUCT_SAVE_FAILED', status: 500, error: categorySync.error });
     }
 
     const { error: deleteProductImagesError } = await supabase

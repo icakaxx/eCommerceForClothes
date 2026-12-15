@@ -4,6 +4,7 @@ import { isVerifiedAdminRequest } from '@/lib/api/is-verified-admin-request';
 import { normalizePromoDiscountPercent } from '@/lib/product-promo';
 import { logger } from '@/lib/logger';
 import { apiErrorResponse } from '@/lib/api-error';
+import { syncProductCategoryMemberships } from '@/lib/product-category-memberships';
 
 // Type-safe Supabase client for this module
 const getSupabase = () => supabaseAdmin as any;
@@ -92,9 +93,22 @@ export async function GET(request: NextRequest) {
       query = query.eq('rfproducttypeid', parseInt(rfproducttypeid));
     }
 
-    // Filter by product type if provided
+    // Filter by any category membership (primary or additional). Fall back to
+    // the legacy primary column until the multi-category migration is applied.
     if (producttypeid) {
-      query = query.eq('producttypeid', producttypeid);
+      const { data: memberships, error: membershipsError } = await supabase
+        .from('product_product_types')
+        .select('productid')
+        .eq('producttypeid', producttypeid);
+      if (membershipsError) {
+        query = query.eq('producttypeid', producttypeid);
+      } else {
+        const categoryProductIds = (memberships ?? []).map((row: any) => row.productid);
+        if (categoryProductIds.length === 0) {
+          return NextResponse.json({ success: true, products: [] });
+        }
+        query = query.in('productid', categoryProductIds);
+      }
     }
 
     if (propertyid) {
@@ -185,6 +199,20 @@ export async function GET(request: NextRequest) {
       return apiErrorResponse({ code: 'INTERNAL_ERROR', status: 500, error: productsError });
     }
 
+    const membershipByProduct = new Map<string, string[]>();
+    const loadedProductIds = (products ?? []).map((product: any) => product.productid);
+    if (loadedProductIds.length) {
+      const { data: memberships } = await supabase
+        .from('product_product_types')
+        .select('productid,producttypeid')
+        .in('productid', loadedProductIds);
+      for (const membership of memberships ?? []) {
+        const ids = membershipByProduct.get(membership.productid) ?? [];
+        ids.push(membership.producttypeid);
+        membershipByProduct.set(membership.productid, ids);
+      }
+    }
+
     // For each product, get variants and images
     const productsWithDetails = await Promise.all(
       (products || []).map(async (product: any) => {
@@ -246,6 +274,9 @@ export async function GET(request: NextRequest) {
           ...product,
           variants: variants || [],
           productTypeID: product.producttypeid,
+          producttypeids: membershipByProduct.get(product.productid) ?? [product.producttypeid],
+          additionalProductTypeIds: (membershipByProduct.get(product.productid) ?? [])
+            .filter((id) => id !== product.producttypeid),
           isfeatured: product.isfeatured || false,
           awaitingrestock: !!product.awaitingrestock,
           promodiscountpercent:
@@ -303,7 +334,21 @@ export async function POST(request: NextRequest) {
       promodiscountpercent,
       Variants = [],
     } = body;
+    const additionalProductTypeIds = Array.isArray(body.additionalProductTypeIds)
+      ? body.additionalProductTypeIds
+      : [];
     const productImages = Array.isArray(body.productImages) ? body.productImages.filter(Boolean) : [];
+
+    const { error: categoryTableError } = await supabase
+      .from('product_product_types')
+      .select('productid')
+      .limit(1);
+    if (categoryTableError) {
+      return NextResponse.json(
+        { error: 'Multi-category database migration is required before saving products.' },
+        { status: 503 }
+      );
+    }
 
     // Ensure SKUs are unique before creating variants
     const uniqueVariants = await ensureUniqueSKUs(Variants, supabase);
@@ -357,6 +402,17 @@ export async function POST(request: NextRequest) {
     if (productError) {
       logger.error('Error creating product', productError);
       return apiErrorResponse({ code: 'PRODUCT_SAVE_FAILED', status: 500, error: productError });
+    }
+
+    const categorySync = await syncProductCategoryMemberships(
+      supabase,
+      product.productid,
+      producttypeid,
+      additionalProductTypeIds
+    );
+    if (categorySync.available && categorySync.error) {
+      logger.error('Error saving product category memberships', categorySync.error);
+      return apiErrorResponse({ code: 'PRODUCT_SAVE_FAILED', status: 500, error: categorySync.error });
     }
 
     if (productImages.length > 0) {
