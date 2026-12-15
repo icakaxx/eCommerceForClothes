@@ -252,18 +252,12 @@ export const useCheckoutStore = create<CheckoutState>()(
     {
       name: 'checkout-storage',
       storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({
-        formData: state.formData,
-        appliedDiscount: state.appliedDiscount
-      }),
-      merge: (persistedState: any, currentState: CheckoutState) => ({
-        ...currentState,
-        ...persistedState,
-        formData: {
-          ...defaultFormData,
-          ...(persistedState?.formData || {})
-        }
-      })
+      version: 2,
+      // Never persist personal checkout details on a shared browser.
+      partialize: () => ({}),
+      // Version 1 stored names, phone, address and office. Discard it.
+      migrate: () => ({}),
+      merge: (_persistedState: unknown, currentState: CheckoutState) => currentState,
     }
   )
 );

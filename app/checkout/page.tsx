@@ -70,6 +70,13 @@ export default function CheckoutPage() {
   const placeOrderButtonRef = useRef<HTMLButtonElement>(null);
   const beginCheckoutTracked = useRef(false);
 
+  // Checkout may be used by multiple people on the same device. Start every
+  // visit clean; authenticated users are populated afterwards from their own
+  // profile by the effect below.
+  useEffect(() => {
+    resetForm();
+  }, [resetForm]);
+
   const scrollToCheckoutIssue = () => {
     const firstInvalid = document.querySelector('[data-checkout-field-error], .border-red-500');
     if (firstInvalid) {
@@ -492,13 +499,13 @@ export default function CheckoutPage() {
         }
       }
 
-      // Redirect to success page with order ID using window.location for immediate redirect
-      // This ensures the redirect happens before any state updates that might prevent navigation
-      window.location.href = `/checkout/success?orderId=${orderResult.orderId}`;
-      
-      // Clear cart and form after redirect (these won't execute if redirect works, but that's fine)
+      // Clear persisted checkout data before navigation. Code after assigning
+      // window.location is not guaranteed to run, which previously left the
+      // previous customer's details prefilled on the next checkout.
       clearCart();
       resetForm();
+
+      window.location.href = `/checkout/success?orderId=${orderResult.orderId}`;
 
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to place order. Please try again.');

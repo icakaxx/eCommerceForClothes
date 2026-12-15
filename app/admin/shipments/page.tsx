@@ -78,6 +78,24 @@ function rowHighlightClass(highlight: ReturnType<typeof shipmentRowHighlight>) {
   return 'border-gray-200 bg-white';
 }
 
+function recipientForShipment(
+  order: Record<string, any>,
+  shipment: Record<string, any> | null
+): Record<string, any> {
+  const customer = (order.customers as Record<string, any> | undefined) ?? {};
+  const snapshot = shipment?.receiver_snapshot as Record<string, any> | undefined;
+  if (!snapshot || (!snapshot.firstName && !snapshot.lastName)) return customer;
+
+  return {
+    ...customer,
+    firstname: snapshot.firstName ?? customer.firstname,
+    lastname: snapshot.lastName ?? customer.lastname,
+    telephone: snapshot.phone ?? customer.telephone,
+    email: snapshot.email ?? customer.email,
+    city: snapshot.cityName ?? customer.city,
+  };
+}
+
 /** Admin-readable snapshot of order + econt_shipments row (for Details panel). */
 function buildEcontShipmentDetailsJson(order: Record<string, unknown>, shipment: Record<string, unknown> | null) {
   const customer = (order.customers as Record<string, unknown> | undefined) ?? {};
@@ -660,7 +678,9 @@ export default function AdminShipmentsPage() {
                 {rows.map(({ order, shipment, labelState, codAmount }) => {
                   const id = order.orderid;
                   const open = expanded[id];
-                  const customer = order.customers ?? {};
+                  // A created label's receiver snapshot is immutable. Prefer it
+                  // over the mutable shared customer profile for historical rows.
+                  const customer = recipientForShipment(order, shipment);
                   const labelCreated = hasCreatedLabel(labelState, shipment);
                   const highlight = shipmentRowHighlight({
                     hasLabel: labelCreated,

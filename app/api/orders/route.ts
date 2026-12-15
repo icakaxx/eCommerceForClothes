@@ -202,19 +202,12 @@ async function getOrCreateCustomer(customerData: OrderData['customer']): Promise
       await updateExistingCustomer(existingCustomer.customerid);
       return existingCustomer.customerid;
     }
-  } else {
-    const { data: existingByPhone, error: phoneFetchError } = await supabase
-      .from('customers')
-      .select('customerid')
-      .eq('telephone', customerData.telephone)
-      .maybeSingle();
-
-    if (existingByPhone && !phoneFetchError) {
-      await updateExistingCustomer(existingByPhone.customerid);
-      return existingByPhone.customerid;
-    }
   }
 
+  // Guest orders must not share a mutable customer row based only on phone.
+  // Different people can enter the same phone (or reuse a device with stale
+  // checkout data); updating that row rewrites the displayed recipient on all
+  // older orders linked to it.
   const customerEmail =
     email || `guest.${Date.now()}.${Math.random().toString(36).slice(2, 9)}@checkout.local`;
 
