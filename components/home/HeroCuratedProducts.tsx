@@ -8,16 +8,21 @@ import { Product } from '@/lib/data';
 import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
-import { isListedOnStorefront } from '@/lib/product-availability';
 import type { HomepageHeroSlug } from '@/lib/homepage-hero';
 import { getHeroCollectionCopy } from '@/lib/homepage-hero';
+import { resolveHeroCatalogProducts } from '@/lib/resolve-hero-catalog-products';
 
 type HeroCuratedProductsProps = {
   slug: HomepageHeroSlug;
   productIds: string[];
+  categoryIds?: string[];
 };
 
-export default function HeroCuratedProducts({ slug, productIds }: HeroCuratedProductsProps) {
+export default function HeroCuratedProducts({
+  slug,
+  productIds,
+  categoryIds = [],
+}: HeroCuratedProductsProps) {
   const { language } = useLanguage();
   const { theme } = useTheme();
   const { user, isAuthenticated } = useAuth();
@@ -31,7 +36,7 @@ export default function HeroCuratedProducts({ slug, productIds }: HeroCuratedPro
     let cancelled = false;
 
     const load = async () => {
-      if (productIds.length === 0) {
+      if (productIds.length === 0 && categoryIds.length === 0) {
         setProducts([]);
         setLoading(false);
         return;
@@ -45,16 +50,11 @@ export default function HeroCuratedProducts({ slug, productIds }: HeroCuratedPro
           return;
         }
 
-        const byId = new Map<string, Product>();
-        for (const product of result.products || []) {
-          const id = String(product.id || product.productid || '');
-          if (id) byId.set(id, product);
-        }
-
-        const ordered = productIds
-          .map((id) => byId.get(id))
-          .filter((product): product is Product => Boolean(product))
-          .filter((product) => isListedOnStorefront(product));
+        const ordered = resolveHeroCatalogProducts(
+          result.products || [],
+          productIds,
+          categoryIds
+        );
 
         setProducts(ordered);
       } finally {
@@ -66,7 +66,7 @@ export default function HeroCuratedProducts({ slug, productIds }: HeroCuratedPro
     return () => {
       cancelled = true;
     };
-  }, [productIds.join(',')]);
+  }, [productIds.join(','), categoryIds.join(',')]);
 
   const productIdsString = useMemo(
     () =>

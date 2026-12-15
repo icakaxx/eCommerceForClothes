@@ -10,6 +10,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import {
   getHeroCollectionCopy,
   isHomepageHeroSlug,
+  getConfiguredHeroCategoryIds,
   resolveHeroProductIds,
 } from '@/lib/homepage-hero';
 
@@ -54,10 +55,11 @@ export default function HeroCollectionPage() {
   }
 
   const productIds = resolveHeroProductIds(settings, slug);
+  const categoryIds = slug === 'formal' ? getConfiguredHeroCategoryIds(settings, slug) : [];
 
   return (
     <PublicPageLayout isAdmin={isAdmin} setIsAdmin={handleSetIsAdmin}>
-      <HeroCuratedProducts slug={slug} productIds={productIds} />
+      <HeroCuratedProducts slug={slug} productIds={productIds} categoryIds={categoryIds} />
     </PublicPageLayout>
   );
 }

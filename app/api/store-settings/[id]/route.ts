@@ -28,7 +28,7 @@ export async function PUT(
 
     if (
       error &&
-      /hero_jackets_productid|hero_formal_productid|hero_jackets_productids|hero_formal_productids/i.test(
+      /hero_jackets_productid|hero_formal_productid|hero_jackets_productids|hero_formal_productids|hero_formal_producttypeids/i.test(
         String(error.message ?? '')
       )
     ) {
@@ -37,6 +37,7 @@ export async function PUT(
       delete fallback.hero_formal_productid;
       delete fallback.hero_jackets_productids;
       delete fallback.hero_formal_productids;
+      delete fallback.hero_formal_producttypeids;
       const retry = await (supabase as any)
         .from('store_settings')
         .update(fallback)

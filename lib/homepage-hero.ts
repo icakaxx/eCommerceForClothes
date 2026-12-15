@@ -14,6 +14,7 @@ type HeroSettings = {
   hero_formal_productid?: string | null;
   hero_jackets_productids?: string[] | null;
   hero_formal_productids?: string[] | null;
+  hero_formal_producttypeids?: string[] | null;
 } | null;
 
 function normalizeIdList(value: unknown): string[] {
@@ -38,6 +39,15 @@ export function getConfiguredHeroProductIds(settings: HeroSettings, slug: Homepa
 }
 
 /** Product IDs shown when a visitor opens a homepage hero card. */
+/** Category IDs that also populate /hero/formal (in addition to manual product picks). */
+export function getConfiguredHeroCategoryIds(
+  settings: HeroSettings,
+  slug: HomepageHeroSlug
+): string[] {
+  if (slug !== 'formal') return [];
+  return normalizeIdList(settings?.hero_formal_producttypeids);
+}
+
 export function resolveHeroProductIds(settings: HeroSettings, slug: HomepageHeroSlug): string[] {
   const configured = getConfiguredHeroProductIds(settings, slug);
   if (configured.length > 0) {

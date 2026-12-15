@@ -17,6 +17,11 @@ import { useStoreSettings } from '@/context/StoreSettingsContext';
 import HeroImageFocusEditor from '@/components/HeroImageFocusEditor';
 import { getConfiguredHeroProductIds } from '@/lib/homepage-hero';
 
+interface HeroProductTypeOption {
+  producttypeid: string;
+  name: string;
+}
+
 interface StoreSettings {
   storesettingsid: string;
   storename: string;
@@ -45,6 +50,7 @@ interface StoreSettings {
   hero_formal_productid?: string | null;
   hero_jackets_productids?: string[];
   hero_formal_productids?: string[];
+  hero_formal_producttypeids?: string[];
   createdat: string;
   updatedat: string;
 }
@@ -80,6 +86,7 @@ export default function AdminSettingsPage() {
   const [isLoadingTestimonials, setIsLoadingTestimonials] = useState(true);
   const [isUploadingTestimonial, setIsUploadingTestimonial] = useState(false);
   const [heroProducts, setHeroProducts] = useState<HeroProductOption[]>([]);
+  const [heroProductTypes, setHeroProductTypes] = useState<HeroProductTypeOption[]>([]);
 
   // Check authentication
   useEffect(() => {
@@ -152,6 +159,9 @@ export default function AdminSettingsPage() {
             ...loaded,
             hero_jackets_productids: getConfiguredHeroProductIds(loaded, 'jackets'),
             hero_formal_productids: getConfiguredHeroProductIds(loaded, 'formal'),
+            hero_formal_producttypeids: Array.isArray(loaded.hero_formal_producttypeids)
+              ? loaded.hero_formal_producttypeids.map(String)
+              : [],
           });
           // Apply language and theme from settings for admin panel context
           // Note: User preferences in localStorage take priority over store settings
@@ -190,6 +200,7 @@ export default function AdminSettingsPage() {
             hero_formal_productid: null,
             hero_jackets_productids: [],
             hero_formal_productids: [],
+            hero_formal_producttypeids: [],
           };
 
           const createResponse = await fetch('/api/store-settings', {
@@ -256,6 +267,33 @@ export default function AdminSettingsPage() {
     loadHeroProducts();
   }, [isAuthenticated]);
 
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const loadHeroProductTypes = async () => {
+      try {
+        const response = await fetch('/api/product-types');
+        const result = await response.json();
+        if (!result.success) return;
+        const all = result.productTypes || [];
+        const parentIds = new Set(
+          all
+            .map((pt: { parent_producttypeid?: string | null }) => pt.parent_producttypeid)
+            .filter(Boolean)
+        );
+        setHeroProductTypes(
+          all
+            .filter((pt: { producttypeid: string }) => !parentIds.has(pt.producttypeid))
+            .map((pt: { producttypeid: string; name: string }) => ({
+              producttypeid: pt.producttypeid,
+              name: pt.name,
+            }))
+        );
+      } catch {
+      }
+    };
+    loadHeroProductTypes();
+  }, [isAuthenticated]);
+
   // Sync local settings with global theme changes
   useEffect(() => {
     if (settings && theme.id !== settings.themeid) {
@@ -307,6 +345,7 @@ export default function AdminSettingsPage() {
           hero_formal_productids: settings.hero_formal_productids ?? [],
           hero_jackets_productid: settings.hero_jackets_productids?.[0] ?? null,
           hero_formal_productid: settings.hero_formal_productids?.[0] ?? null,
+          hero_formal_producttypeids: settings.hero_formal_producttypeids ?? [],
         })
       });
 
@@ -610,6 +649,16 @@ export default function AdminSettingsPage() {
           }
         : null
     );
+    setHasChanges(true);
+  };
+
+  const toggleHeroFormalCategory = (producttypeid: string) => {
+    if (!settings) return;
+    const current = settings.hero_formal_producttypeids || [];
+    const next = current.includes(producttypeid)
+      ? current.filter((id) => id !== producttypeid)
+      : [...current, producttypeid];
+    setSettings((prev) => (prev ? { ...prev, hero_formal_producttypeids: next } : null));
     setHasChanges(true);
   };
 
@@ -1177,6 +1226,44 @@ export default function AdminSettingsPage() {
                           ? 'Ако не изберете нищо, по подразбиране се показва текущото Nike яке.'
                           : 'If nothing is selected, the default Nike jacket is shown.'}
                       </p>
+                    )}
+                    {slug === 'formal' && (
+                      <div className="mt-4">
+                        <p className="text-xs font-medium mb-2" style={{ color: theme.colors.text }}>
+                          {language === 'bg'
+                            ? 'Или автоматично: всички продукти от категории'
+                            : 'Or automatically: all products from categories'}
+                        </p>
+                        <div
+                          className="max-h-44 overflow-y-auto rounded-md border p-3 space-y-2"
+                          style={{
+                            borderColor: theme.colors.border,
+                            backgroundColor: theme.colors.background,
+                          }}
+                        >
+                          {heroProductTypes.map((pt) => (
+                            <label
+                              key={`formal-cat-${pt.producttypeid}`}
+                              className="flex items-center gap-2 text-sm cursor-pointer"
+                              style={{ color: theme.colors.text }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={(settings.hero_formal_producttypeids || []).includes(
+                                  pt.producttypeid
+                                )}
+                                onChange={() => toggleHeroFormalCategory(pt.producttypeid)}
+                              />
+                              <span>{pt.name}</span>
+                            </label>
+                          ))}
+                        </div>
+                        <p className="text-xs mt-2" style={{ color: theme.colors.textSecondary }}>
+                          {language === 'bg'
+                            ? 'Включва основна и допълнителни категории на продукта. Отделно от ръчния списък по-горе.'
+                            : 'Uses primary and additional product categories. Separate from the manual list above.'}
+                        </p>
+                      </div>
                     )}
                   </div>
                 );

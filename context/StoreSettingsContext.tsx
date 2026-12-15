@@ -30,6 +30,7 @@ export interface StoreSettings {
   hero_formal_productid?: string | null;
   hero_jackets_productids?: string[] | null;
   hero_formal_productids?: string[] | null;
+  hero_formal_producttypeids?: string[] | null;
   createdat: string;
   updatedat: string;
 }
