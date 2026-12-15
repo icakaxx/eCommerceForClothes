@@ -30,6 +30,8 @@ import {
   Loader2,
   ShieldAlert,
   Smartphone,
+  Film,
+  Download,
 } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
 import { getAdminSession } from '@/lib/auth';
@@ -41,6 +43,7 @@ import LiveVideoPlayer, {
   type PlayerConnectionState,
 } from '@/components/live/LiveVideoPlayer';
 import MobileCameraBroadcaster from '@/components/live/MobileCameraBroadcaster';
+import { analyzeLiveChatProfanity } from '@/lib/live/profanity-filter';
 import type {
   LiveAnalyticsSummary,
   LiveChatMessage,
@@ -50,7 +53,35 @@ import type {
   LiveStreamIngestConfig,
 } from '@/lib/live/types';
 
-type StudioTab = 'studio' | 'camera' | 'products' | 'chat' | 'schedule' | 'analytics';
+type StudioTab =
+  | 'studio'
+  | 'camera'
+  | 'products'
+  | 'chat'
+  | 'schedule'
+  | 'analytics'
+  | 'recordings';
+
+interface RecordingItem {
+  filename: string;
+  streamPath: string;
+  sizeBytes: number;
+  recordedAt: string;
+  streamUrl: string;
+  downloadUrl: string;
+  source: 'remote' | 'local';
+}
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes >= 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${Math.round(bytes / 1024)} KB`;
+}
 
 interface CatalogSearchItem {
   productId: string;
@@ -109,6 +140,8 @@ export default function AdminLiveStudioPage() {
   const [messages, setMessages] = useState<LiveChatMessage[]>([]);
   const [restrictions, setRestrictions] = useState<ChatRestriction[]>([]);
   const [hostMessageText, setHostMessageText] = useState('');
+  const [showFlaggedOnly, setShowFlaggedOnly] = useState(false);
+  const [dismissedFlagIds, setDismissedFlagIds] = useState<Record<string, boolean>>({});
 
   // Schedule & notifications
   const [newTitle, setNewTitle] = useState('');
@@ -122,6 +155,12 @@ export default function AdminLiveStudioPage() {
 
   // Analytics
   const [analytics, setAnalytics] = useState<LiveAnalyticsSummary | null>(null);
+
+  // Recordings (last 3 saved MP4 broadcasts from VPS)
+  const [recordings, setRecordings] = useState<RecordingItem[]>([]);
+  const [recordingsLoading, setRecordingsLoading] = useState(false);
+  const [recordingsWarning, setRecordingsWarning] = useState<string | null>(null);
+  const [selectedRecording, setSelectedRecording] = useState<RecordingItem | null>(null);
 
   const selectedSession =
     sessions.find((s) => s.id === selectedSessionId) || sessions[0] || null;
@@ -210,6 +249,37 @@ export default function AdminLiveStudioPage() {
     const data = await res.json();
     if (data.success) setAnalytics(data.analytics);
   }, []);
+
+  const loadRecordings = useCallback(async (streamPath: string) => {
+    setRecordingsLoading(true);
+    setRecordingsWarning(null);
+    try {
+      const headers = await adminAuthHeaders();
+      const res = await fetch(
+        `/api/admin/live/recordings?streamPath=${encodeURIComponent(streamPath)}`,
+        { headers, cache: 'no-store' }
+      );
+      const data = await res.json();
+      if (data.success) {
+        const list: RecordingItem[] = data.recordings || [];
+        setRecordings(list);
+        setRecordingsWarning(data.warning || null);
+        setSelectedRecording((prev) => {
+          if (prev && list.some((r) => r.filename === prev.filename)) {
+            return list.find((r) => r.filename === prev.filename) || list[0] || null;
+          }
+          return list[0] || null;
+        });
+      }
+    } finally {
+      setRecordingsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authChecked || activeTab !== 'recordings') return;
+    void loadRecordings(selectedSession?.stream_path || 'modabox-live');
+  }, [authChecked, activeTab, selectedSession?.stream_path, loadRecordings]);
 
   useEffect(() => {
     if (!authChecked) return;
@@ -558,6 +628,32 @@ export default function AdminLiveStudioPage() {
     );
   }
 
+  const getMessageFlagInfo = (m: LiveChatMessage): { flagged: boolean; reason: string | null } => {
+    if (m.is_host || m.is_moderated || dismissedFlagIds[m.id]) {
+      return { flagged: false, reason: null };
+    }
+    if (m.is_flagged === true) {
+      return { flagged: true, reason: m.flag_reason || null };
+    }
+    // Client-side fallback if DB column wasn't present on an older environment
+    if (m.is_flagged === undefined) {
+      const check = analyzeLiveChatProfanity(m.message, m.is_host);
+      if (check.action === 'flag') {
+        return { flagged: true, reason: check.reason };
+      }
+    }
+    return { flagged: false, reason: null };
+  };
+
+  const flaggedCount = messages.reduce(
+    (acc, m) => acc + (getMessageFlagInfo(m).flagged ? 1 : 0),
+    0
+  );
+
+  const displayedModerationMessages = [...messages]
+    .reverse()
+    .filter((m) => (!showFlaggedOnly ? true : getMessageFlagInfo(m).flagged));
+
   return (
     <AdminLayout currentPath="/admin/live">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-6">
@@ -678,24 +774,43 @@ export default function AdminLiveStudioPage() {
                 { id: 'chat', icon: MessageSquare, label: lang === 'bg' ? 'Чат модерация' : 'Chat & Mod' },
                 { id: 'schedule', icon: Calendar, label: lang === 'bg' ? 'График & Известия' : 'Schedule & Alerts' },
                 { id: 'analytics', icon: BarChart3, label: lang === 'bg' ? 'Аналитика' : 'Analytics' },
+                { id: 'recordings', icon: Film, label: lang === 'bg' ? 'Записи' : 'Recordings' },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
+              const badgeCount = tab.id === 'chat' ? flaggedCount : 0;
               return (
                 <button
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition"
+                  className="relative inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition"
                   style={{
                     backgroundColor: active ? theme.colors.primary : theme.colors.surface,
                     color: active ? '#ffffff' : theme.colors.text,
-                    borderColor: active ? theme.colors.primary : theme.colors.border,
+                    borderColor:
+                      badgeCount > 0 && !active
+                        ? '#dc2626'
+                        : active
+                          ? theme.colors.primary
+                          : theme.colors.border,
                   }}
                 >
                   <Icon className="h-3.5 w-3.5" />
                   {tab.label}
+                  {badgeCount > 0 && (
+                    <span
+                      title={
+                        lang === 'bg'
+                          ? `${badgeCount} коментара за преглед`
+                          : `${badgeCount} flagged comments to review`
+                      }
+                      className="ml-0.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-600 px-1.5 text-[10px] font-bold text-white shadow-sm ring-2 ring-white"
+                    >
+                      {badgeCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -1312,9 +1427,27 @@ export default function AdminLiveStudioPage() {
               }}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-base font-semibold" style={{ color: theme.colors.text }}>
-                  {lang === 'bg' ? 'Чат на живо и модерация' : 'Live Chat Moderation'}
-                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-semibold" style={{ color: theme.colors.text }}>
+                    {lang === 'bg' ? 'Чат на живо и модерация' : 'Live Chat Moderation'}
+                  </h2>
+                  {flaggedCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowFlaggedOnly((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                        showFlaggedOnly
+                          ? 'bg-red-600 text-white'
+                          : 'bg-red-100 text-red-700 hover:bg-red-200'
+                      }`}
+                    >
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      {lang === 'bg'
+                        ? `За преглед (${flaggedCount})`
+                        : `Flagged (${flaggedCount})`}
+                    </button>
+                  )}
+                </div>
                 {selectedSession && (
                   <button
                     type="button"
@@ -1380,22 +1513,38 @@ export default function AdminLiveStudioPage() {
 
               {/* Messages Moderation List */}
               <div className="max-h-[460px] space-y-2 overflow-y-auto pr-1">
-                {messages.length === 0 ? (
+                {displayedModerationMessages.length === 0 ? (
                   <p className="py-8 text-center text-xs" style={{ color: theme.colors.textSecondary }}>
-                    {lang === 'bg' ? 'Все още няма коментари.' : 'No comments yet.'}
+                    {showFlaggedOnly
+                      ? lang === 'bg'
+                        ? 'Няма сигнализирани коментари.'
+                        : 'No flagged comments.'
+                      : lang === 'bg'
+                        ? 'Все още няма коментари.'
+                        : 'No comments yet.'}
                   </p>
                 ) : (
-                  [...messages].reverse().map((m) => (
+                  displayedModerationMessages.map((m) => {
+                    const flagInfo = getMessageFlagInfo(m);
+                    return (
                     <div
                       key={m.id}
                       className="flex items-start justify-between gap-3 rounded-xl border p-3 text-xs"
                       style={{
-                        backgroundColor: m.is_pinned ? theme.colors.secondary : theme.colors.background,
-                        borderColor: m.is_pinned ? theme.colors.primary : theme.colors.border,
+                        backgroundColor: flagInfo.flagged
+                          ? '#fef2f2'
+                          : m.is_pinned
+                            ? theme.colors.secondary
+                            : theme.colors.background,
+                        borderColor: flagInfo.flagged
+                          ? '#dc2626'
+                          : m.is_pinned
+                            ? theme.colors.primary
+                            : theme.colors.border,
                       }}
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="font-semibold" style={{ color: theme.colors.text }}>
                             {m.display_name}
                           </span>
@@ -1409,6 +1558,13 @@ export default function AdminLiveStudioPage() {
                               PINNED
                             </span>
                           )}
+                          {flagInfo.flagged && (
+                            <span className="inline-flex items-center gap-1 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                              <ShieldAlert className="h-2.5 w-2.5" />
+                              {lang === 'bg' ? 'СИГНАЛ' : 'FLAGGED'}
+                              {flagInfo.reason ? `: ${flagInfo.reason}` : ''}
+                            </span>
+                          )}
                         </div>
                         <p className="mt-1 break-words" style={{ color: theme.colors.text }}>
                           {m.message}
@@ -1416,6 +1572,19 @@ export default function AdminLiveStudioPage() {
                       </div>
 
                       <div className="flex shrink-0 items-center gap-1">
+                        {flagInfo.flagged && (
+                          <button
+                            type="button"
+                            title={lang === 'bg' ? 'Одобри (премахни сигнала)' : 'Approve (dismiss flag)'}
+                            onClick={() => {
+                              setDismissedFlagIds((prev) => ({ ...prev, [m.id]: true }));
+                              void handleModerate({ action: 'dismiss_flag', messageId: m.id });
+                            }}
+                            className="rounded-lg border border-emerald-300 bg-emerald-50 p-1.5 text-emerald-700 hover:bg-emerald-100"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           title={m.is_pinned ? 'Unpin' : 'Pin comment'}
@@ -1461,7 +1630,8 @@ export default function AdminLiveStudioPage() {
                         )}
                       </div>
                     </div>
-                  ))
+                  );
+                  })
                 )}
               </div>
             </div>
@@ -1759,6 +1929,212 @@ export default function AdminLiveStudioPage() {
                       ))}
                     </tbody>
                   </table>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 6: SAVED RECORDINGS (LAST 3 STREAMS FROM VPS) */}
+        {activeTab === 'recordings' && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Inline Video Player */}
+            <div
+              className="space-y-4 rounded-2xl border p-5 lg:col-span-7"
+              style={{
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold" style={{ color: theme.colors.text }}>
+                    {lang === 'bg'
+                      ? 'Запазени LIVE излъчвания (последните 3)'
+                      : 'Saved LIVE Recordings (Last 3)'}
+                  </h2>
+                  <p className="text-xs" style={{ color: theme.colors.textSecondary }}>
+                    {lang === 'bg'
+                      ? 'При запазване на 4-то излъчване, най-старото се изтрива автоматично.'
+                      : 'When a 4th broadcast is recorded, the oldest one is automatically deleted.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={recordingsLoading}
+                  onClick={() =>
+                    void loadRecordings(selectedSession?.stream_path || 'modabox-live')
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition hover:opacity-80 disabled:opacity-50"
+                  style={{ borderColor: theme.colors.border, color: theme.colors.text }}
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${recordingsLoading ? 'animate-spin' : ''}`} />
+                  {lang === 'bg' ? 'Обнови' : 'Refresh'}
+                </button>
+              </div>
+
+              {recordingsWarning && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                  {recordingsWarning}
+                </div>
+              )}
+
+              {selectedRecording ? (
+                <div className="space-y-3">
+                  <div className="overflow-hidden rounded-2xl bg-neutral-950">
+                    <video
+                      key={selectedRecording.streamUrl}
+                      src={selectedRecording.streamUrl}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="max-h-[520px] w-full bg-black"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <p className="font-mono font-semibold" style={{ color: theme.colors.text }}>
+                        {selectedRecording.filename}
+                      </p>
+                      <p style={{ color: theme.colors.textSecondary }}>
+                        {new Date(selectedRecording.recordedAt).toLocaleString(
+                          lang === 'bg' ? 'bg-BG' : 'en-GB',
+                          { dateStyle: 'medium', timeStyle: 'short' }
+                        )}{' '}
+                        · {formatFileSize(selectedRecording.sizeBytes)}
+                      </p>
+                    </div>
+                    <a
+                      href={selectedRecording.downloadUrl}
+                      download={selectedRecording.filename}
+                      className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90"
+                      style={{ backgroundColor: theme.colors.primary }}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      {lang === 'bg' ? 'Изтегли MP4' : 'Download MP4'}
+                    </a>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  className="flex aspect-video flex-col items-center justify-center rounded-2xl border border-dashed p-6 text-center"
+                  style={{ borderColor: theme.colors.border }}
+                >
+                  <Film className="mb-2 h-8 w-8 opacity-40" style={{ color: theme.colors.text }} />
+                  <p className="text-sm font-medium" style={{ color: theme.colors.text }}>
+                    {recordingsLoading
+                      ? lang === 'bg'
+                        ? 'Зареждане на записи...'
+                        : 'Loading recordings...'
+                      : lang === 'bg'
+                        ? 'Все още няма запазени записи'
+                        : 'No recorded streams yet'}
+                  </p>
+                  <p className="mt-1 max-w-sm text-xs" style={{ color: theme.colors.textSecondary }}>
+                    {lang === 'bg'
+                      ? 'След като излъчите LIVE на сървъра, записите ще се появят тук автоматично.'
+                      : 'Once you broadcast a LIVE stream, the MP4 recordings will appear here automatically.'}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Saved Recordings List */}
+            <div
+              className="space-y-3 rounded-2xl border p-5 lg:col-span-5"
+              style={{
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              }}
+            >
+              <h3 className="text-sm font-semibold" style={{ color: theme.colors.text }}>
+                {lang === 'bg'
+                  ? `Налични записи (${recordings.length})`
+                  : `Available Recordings (${recordings.length})`}
+              </h3>
+
+              {recordings.length === 0 ? (
+                <p className="text-xs" style={{ color: theme.colors.textSecondary }}>
+                  {lang === 'bg'
+                    ? 'Няма намерени .mp4 файлове.'
+                    : 'No .mp4 recordings found yet.'}
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {recordings.map((rec, idx) => {
+                    const isSelected = selectedRecording?.filename === rec.filename;
+                    return (
+                      <div
+                        key={rec.filename}
+                        className="flex items-center justify-between gap-3 rounded-xl border p-3 transition"
+                        style={{
+                          backgroundColor: isSelected
+                            ? theme.colors.secondary
+                            : theme.colors.background,
+                          borderColor: isSelected
+                            ? theme.colors.primary
+                            : theme.colors.border,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSelectedRecording(rec)}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="rounded px-1.5 py-0.5 text-[10px] font-bold text-white"
+                              style={{ backgroundColor: theme.colors.primary }}
+                            >
+                              #{idx + 1}
+                            </span>
+                            <span
+                              className="truncate font-mono text-xs font-semibold"
+                              style={{ color: theme.colors.text }}
+                            >
+                              {rec.filename}
+                            </span>
+                          </div>
+                          <p
+                            className="mt-1 text-[11px]"
+                            style={{ color: theme.colors.textSecondary }}
+                          >
+                            {new Date(rec.recordedAt).toLocaleString(
+                              lang === 'bg' ? 'bg-BG' : 'en-GB',
+                              { dateStyle: 'medium', timeStyle: 'short' }
+                            )}{' '}
+                            · <strong>{formatFileSize(rec.sizeBytes)}</strong>
+                          </p>
+                        </button>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedRecording(rec)}
+                            className="rounded-lg border px-2.5 py-1.5 text-xs font-semibold"
+                            style={{
+                              borderColor: theme.colors.border,
+                              color: theme.colors.text,
+                            }}
+                          >
+                            {lang === 'bg' ? 'Гледай' : 'Play'}
+                          </button>
+                          <a
+                            href={rec.downloadUrl}
+                            download={rec.filename}
+                            aria-label="Download MP4"
+                            className="rounded-lg border p-1.5 hover:opacity-75"
+                            style={{
+                              borderColor: theme.colors.border,
+                              color: theme.colors.text,
+                            }}
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

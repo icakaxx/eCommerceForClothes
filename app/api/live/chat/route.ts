@@ -7,6 +7,7 @@ import { requireAdmin } from '@/lib/auth-admin';
 import { getClientIp } from '@/lib/rateLimit';
 import { checkLiveRateLimit } from '@/lib/live/rate-limit';
 import { detectChatSpam, liveChatPostSchema } from '@/lib/live/chat-validation';
+import { analyzeLiveChatProfanity } from '@/lib/live/profanity-filter';
 import { logger } from '@/lib/logger';
 
 export async function GET(request: NextRequest) {
@@ -20,15 +21,30 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const { data, error } = await supabaseAdmin
+    let { data, error } = await supabaseAdmin
       .from('live_chat_messages')
       .select(
-        'id, session_id, user_id, viewer_key, display_name, message, is_host, is_pinned, is_moderated, created_at'
+        'id, session_id, user_id, viewer_key, display_name, message, is_host, is_pinned, is_moderated, is_flagged, flag_reason, created_at'
       )
       .eq('session_id', sessionId)
       .eq('is_moderated', false)
       .order('created_at', { ascending: false })
       .limit(100);
+
+    // Graceful fallback if DB migration for is_flagged/flag_reason hasn't been applied on an environment yet
+    if (error && /is_flagged|flag_reason/i.test(String(error.message ?? ''))) {
+      const retry = await supabaseAdmin
+        .from('live_chat_messages')
+        .select(
+          'id, session_id, user_id, viewer_key, display_name, message, is_host, is_pinned, is_moderated, created_at'
+        )
+        .eq('session_id', sessionId)
+        .eq('is_moderated', false)
+        .order('created_at', { ascending: false })
+        .limit(100);
+      data = retry.data as any;
+      error = retry.error;
+    }
 
     if (error) {
       logger.error('Failed to fetch live chat messages', error);
@@ -107,19 +123,57 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Rate limiting & moderation restrictions for non-host viewers
+    // Rate limiting (strict 3 messages/minute per unique user — survives page refresh & storage clearing)
+    // & moderation restrictions for non-host viewers
     if (!isHost) {
       const ip = getClientIp(request);
-      const rateCheck = await checkLiveRateLimit('chat', `${ip}:${viewerKey}`);
-      if (!rateCheck.allowed) {
+      const rateLimitKeys = [
+        `ip:${ip}`,
+        `vk:${viewerKey}`,
+        ...(userId ? [`uid:${userId}`] : []),
+      ];
+
+      // 1. Redis / sliding-window check across IP, viewerKey, and authenticated userId
+      for (const rlKey of rateLimitKeys) {
+        const rateCheck = await checkLiveRateLimit('chat', rlKey);
+        if (!rateCheck.allowed) {
+          const waitSec = rateCheck.retryAfterSeconds || 60;
+          return NextResponse.json(
+            {
+              success: false,
+              code: 'RATE_LIMITED',
+              error: `Можете да изпращате до 3 съобщения в минута. Изчакайте ${waitSec} сек.`,
+              retryAfter: waitSec,
+            },
+            {
+              status: 429,
+              headers: { 'Retry-After': String(waitSec) },
+            }
+          );
+        }
+      }
+
+      // 2. Database-backed 60-second sliding-window count (backup if Redis is unreachable or cold start)
+      const oneMinuteAgoIso = new Date(Date.now() - 60_000).toISOString();
+      const { count: recentCount } = await supabaseAdmin
+        .from('live_chat_messages')
+        .select('id', { count: 'exact', head: true })
+        .eq('session_id', sessionId)
+        .eq('viewer_key', viewerKey)
+        .gte('created_at', oneMinuteAgoIso);
+
+      if ((recentCount ?? 0) >= 3) {
         return NextResponse.json(
           {
             success: false,
             code: 'RATE_LIMITED',
-            error: `Too many messages. Please wait ${rateCheck.retryAfterSeconds || 5}s.`,
-            retryAfter: rateCheck.retryAfterSeconds,
+            error: 'Можете да изпращате до 3 съобщения в минута. Опитайте след малко.',
+            retryAfter: 30,
           },
-          { status: 429 }
+          {
+            status: 429,
+            headers: { 'Retry-After': '30' },
+          }
         );
       }
 
@@ -154,6 +208,35 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Smart Bulgarian + Шльокавица + English profanity filter
+    // Whole words -> automatically blocked; Part-of-word -> allowed but flagged for admin review
+    const nameCheck = analyzeLiveChatProfanity(displayName, isHost);
+    if (nameCheck.action === 'block') {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'PROFANITY_BLOCKED',
+          error: 'Името съдържа непозволени думи. Моля, изберете друго име.',
+        },
+        { status: 400 }
+      );
+    }
+
+    const profanityCheck = analyzeLiveChatProfanity(message, isHost);
+    if (profanityCheck.action === 'block') {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'PROFANITY_BLOCKED',
+          error: 'Съобщението съдържа нецензурни думи и не беше изпратено.',
+        },
+        { status: 400 }
+      );
+    }
+
+    const isFlagged = profanityCheck.action === 'flag' || nameCheck.action === 'flag';
+    const flagReason = profanityCheck.reason || nameCheck.reason || null;
+
     // Verify optional customer userId exists so FK never fails
     let validUserId: string | null = null;
     if (userId && !isHost) {
@@ -167,22 +250,40 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const { data: inserted, error: insertErr } = await supabaseAdmin
+    const insertPayload: Record<string, unknown> = {
+      session_id: sessionId,
+      user_id: validUserId,
+      viewer_key: isHost ? 'host' : viewerKey,
+      display_name: isHost ? displayName || 'ModaBox Host' : displayName,
+      message,
+      is_host: isHost,
+      is_pinned: false,
+      is_moderated: false,
+      is_flagged: isFlagged,
+      flag_reason: flagReason,
+    };
+
+    let { data: inserted, error: insertErr } = await supabaseAdmin
       .from('live_chat_messages')
-      .insert({
-        session_id: sessionId,
-        user_id: validUserId,
-        viewer_key: isHost ? 'host' : viewerKey,
-        display_name: isHost ? displayName || 'ModaBox Host' : displayName,
-        message,
-        is_host: isHost,
-        is_pinned: false,
-        is_moderated: false,
-      })
+      .insert(insertPayload)
       .select(
-        'id, session_id, user_id, viewer_key, display_name, message, is_host, is_pinned, is_moderated, created_at'
+        'id, session_id, user_id, viewer_key, display_name, message, is_host, is_pinned, is_moderated, is_flagged, flag_reason, created_at'
       )
       .single();
+
+    if (insertErr && /is_flagged|flag_reason/i.test(String(insertErr.message ?? ''))) {
+      delete insertPayload.is_flagged;
+      delete insertPayload.flag_reason;
+      const retry = await supabaseAdmin
+        .from('live_chat_messages')
+        .insert(insertPayload)
+        .select(
+          'id, session_id, user_id, viewer_key, display_name, message, is_host, is_pinned, is_moderated, created_at'
+        )
+        .single();
+      inserted = retry.data as any;
+      insertErr = retry.error;
+    }
 
     if (insertErr || !inserted) {
       logger.error('Failed to insert live chat message', insertErr);

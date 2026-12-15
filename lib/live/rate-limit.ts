@@ -23,11 +23,11 @@ try {
     });
 
     redisLimiters = {
-      // Max 5 messages per 15 seconds per viewer/IP
+      // Max 3 messages per 60 seconds per unique viewer/IP (refresh-proof)
       chat: new Ratelimit({
         redis,
-        limiter: Ratelimit.slidingWindow(5, '15 s'),
-        prefix: 'ratelimit:live:chat',
+        limiter: Ratelimit.slidingWindow(3, '1 m'),
+        prefix: 'ratelimit:live:chat:v2',
       }),
       // Max 30 analytics events per minute per IP
       analytics: new Ratelimit({
@@ -48,7 +48,7 @@ try {
 }
 
 const FALLBACK_WINDOWS: Record<LiveLimiterKind, { max: number; windowMs: number }> = {
-  chat: { max: 5, windowMs: 15_000 },
+  chat: { max: 3, windowMs: 60_000 },
   analytics: { max: 30, windowMs: 60_000 },
   subscribe: { max: 10, windowMs: 600_000 },
 };

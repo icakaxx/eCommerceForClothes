@@ -85,6 +85,7 @@ export default function LiveShoppingExperience() {
   const joinedAtRef = useRef<number>(Date.now());
   const hasTrackedJoinRef = useRef<string | null>(null);
   const lastReportedPeakRef = useRef<number>(0);
+  const reactionBroadcastCountRef = useRef<number>(0);
 
   // Capture viewer key and UTM parameters on mount
   useEffect(() => {
@@ -362,7 +363,29 @@ export default function LiveShoppingExperience() {
   }, [session?.status, loadCurrentState]);
 
   const handleSendReaction = (emoji: ReactionEmoji) => {
+    // Always animate locally so the user sees immediate UI feedback
     spawnReaction(emoji);
+
+    // Silently cap outbound server broadcasts at 3 per session (anti-spam, zero extra network calls)
+    const storageKey = `modabox_live_react_sent_${session?.id || 'default'}`;
+    let sentCount = reactionBroadcastCountRef.current;
+    if (typeof window !== 'undefined') {
+      const persisted = Number(sessionStorage.getItem(storageKey) || '0');
+      if (Number.isFinite(persisted) && persisted > sentCount) {
+        sentCount = persisted;
+      }
+    }
+
+    if (sentCount >= 3) {
+      return;
+    }
+
+    const nextCount = sentCount + 1;
+    reactionBroadcastCountRef.current = nextCount;
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem(storageKey, String(nextCount));
+    }
+
     channelRef.current?.send({
       type: 'broadcast',
       event: 'reaction',

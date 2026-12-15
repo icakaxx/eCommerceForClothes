@@ -9,6 +9,7 @@ import {
   liveChatPostSchema,
   sanitizeChatText,
 } from '@/lib/live/chat-validation';
+import { analyzeLiveChatProfanity } from '@/lib/live/profanity-filter';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/supabase/admin', () => ({ supabaseAdmin: {} }));
@@ -107,8 +108,12 @@ describe('Live Chat Validation & Anti-Spam', () => {
 
   it('blocks external links and character floods for viewers but allows host links', () => {
     expect(detectChatSpam('Check https://spam.com now', false)).not.toBeNull();
+    expect(detectChatSpam('виж www.example.bg', false)).not.toBeNull();
+    expect(detectChatSpam('ела на site.bg или t.me/abc', false)).not.toBeNull();
+    expect(detectChatSpam('bit.ly/free-stuff', false)).not.toBeNull();
+    expect(detectChatSpam('modabox[dot]eu', false)).not.toBeNull();
     expect(detectChatSpam('aaaaaaaaaaaa', false)).not.toBeNull();
-    expect(detectChatSpam('Страхотно яке, искам L!', false)).toBeNull();
+    expect(detectChatSpam('Страхотно яке, искам L за 29.90€ и обувки 38.5!', false)).toBeNull();
     expect(detectChatSpam('Поръчайте на https://modabox.eu/live', true)).toBeNull();
   });
 
@@ -140,5 +145,47 @@ describe('Stream Credentials Cryptography', () => {
     const h3 = creds.hashStreamKey('mbx_wrong');
     expect(creds.timingSafeHashEquals(h1, h2)).toBe(true);
     expect(creds.timingSafeHashEquals(h1, h3)).toBe(false);
+  });
+});
+
+describe('Bulgarian & Shlyokavitsa Smart Profanity Filter', () => {
+  it('blocks exact Bulgarian Cyrillic whole words and stretched/spaced variants', () => {
+    expect(analyzeLiveChatProfanity('курва').action).toBe('block');
+    expect(analyzeLiveChatProfanity('Ти си путка!').action).toBe('block');
+    expect(analyzeLiveChatProfanity('гъз').action).toBe('block');
+    expect(analyzeLiveChatProfanity('куууурва').action).toBe('block');
+    expect(analyzeLiveChatProfanity('к.у.р.в.а').action).toBe('block');
+    expect(analyzeLiveChatProfanity('майната ти').action).toBe('block');
+  });
+
+  it('blocks exact shlyokavitsa whole words and numeric/mixed-script evasion', () => {
+    expect(analyzeLiveChatProfanity('kurva').action).toBe('block');
+    expect(analyzeLiveChatProfanity('kurwa!').action).toBe('block');
+    expect(analyzeLiveChatProfanity('putka').action).toBe('block');
+    expect(analyzeLiveChatProfanity('gyz').action).toBe('block');
+    expect(analyzeLiveChatProfanity('guz').action).toBe('block');
+    expect(analyzeLiveChatProfanity('pi4ka').action).toBe('block');
+    expect(analyzeLiveChatProfanity('6iban').action).toBe('block');
+    expect(analyzeLiveChatProfanity('кurva').action).toBe('block');
+  });
+
+  it('flags part-of-word matches for admin review instead of hard-blocking', () => {
+    const r1 = analyzeLiveChatProfanity('суперкурва123');
+    expect(r1.action).toBe('flag');
+    expect(r1.matchedTerms.length).toBeGreaterThan(0);
+
+    const r2 = analyzeLiveChatProfanity('megaputka99');
+    expect(r2.action).toBe('flag');
+  });
+
+  it('allows legitimate Bulgarian e-commerce words without false positives', () => {
+    expect(analyzeLiveChatProfanity('Кога идва куриерът с Еконт?').action).toBe('allow');
+    expect(analyzeLiveChatProfanity('Има ли тази куртка в размер M?').action).toBe('allow');
+    expect(analyzeLiveChatProfanity('Сигурно ще поръчам онлайн!').action).toBe('allow');
+    expect(analyzeLiveChatProfanity('Koga idva kuriera?').action).toBe('allow');
+  });
+
+  it('bypasses filter for authenticated host messages', () => {
+    expect(analyzeLiveChatProfanity('тест курва', true).action).toBe('allow');
   });
 });

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import {
   ChevronsRight,
   Check,
+  ChevronLeft,
   ChevronRight,
   ChevronDown,
   ChevronUp,
@@ -65,9 +66,12 @@ export default function LiveProductOverlay({
   const { user, isAuthenticated } = useAuth();
 
   const [collapsed, setCollapsed] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [itemsSheetOpen, setItemsSheetOpen] = useState(false);
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
   const [sizePrompt, setSizePrompt] = useState(false);
+  const cardTouchStartYRef = useRef<number | null>(null);
 
   // Swipe-to-buy pointer state
   const trackRef = useRef<HTMLDivElement>(null);
@@ -80,12 +84,15 @@ export default function LiveProductOverlay({
   // Mobile quick comment input (shown over video like eBay LIVE)
   const [quickComment, setQuickComment] = useState('');
   const [sendingComment, setSendingComment] = useState(false);
+  const [commentNotice, setCommentNotice] = useState<string | null>(null);
 
   // Reset selected variant when featured product changes
   useEffect(() => {
     setSizePrompt(false);
     setSwipedSuccess(false);
     setDragProgress(0);
+    setExpanded(false);
+    setActiveImageIndex(0);
     if (!product) {
       setSelectedVariantId(null);
       return;
@@ -113,9 +120,41 @@ export default function LiveProductOverlay({
   const activePrice = selectedVariant?.price ?? product?.price ?? 0;
   const activeOriginalPrice =
     selectedVariant?.originalPrice ?? product?.originalPrice ?? activePrice;
+  const galleryImages = useMemo(() => {
+    if (!product) return ['/images/placeholder.png'];
+    const list = [
+      ...(selectedVariant?.imageUrl ? [selectedVariant.imageUrl] : []),
+      ...(product.images?.length ? product.images : [product.imageUrl]),
+    ].filter(Boolean);
+    return Array.from(new Set(list));
+  }, [product, selectedVariant?.imageUrl]);
   const activeImage =
-    selectedVariant?.imageUrl || product?.imageUrl || '/images/placeholder.png';
+    galleryImages[activeImageIndex] || galleryImages[0] || '/images/placeholder.png';
   const isSoldOut = Boolean(product && !product.inStock);
+
+  const openExpandedPreview = () => {
+    if (!product) return;
+    setActiveImageIndex(0);
+    setExpanded(true);
+    onTrackEvent('product_click', product.productId);
+  };
+
+  const handleCardTouchStart = (e: React.TouchEvent) => {
+    cardTouchStartYRef.current = e.touches[0]?.clientY ?? null;
+  };
+
+  const handleCardTouchEnd = (e: React.TouchEvent) => {
+    if (cardTouchStartYRef.current === null) return;
+    const endY = e.changedTouches[0]?.clientY ?? cardTouchStartYRef.current;
+    const deltaY = endY - cardTouchStartYRef.current;
+    cardTouchStartYRef.current = null;
+
+    if (!expanded && deltaY < -35) {
+      openExpandedPreview();
+    } else if (expanded && deltaY > 40) {
+      setExpanded(false);
+    }
+  };
 
   const allShownItems = useMemo(() => {
     const list: LiveFeaturedProduct[] = [];
@@ -171,6 +210,7 @@ export default function LiveProductOverlay({
 
     setSwipedSuccess(true);
     setDragProgress(1);
+    setExpanded(false);
     onOpenCheckout();
 
     setTimeout(() => {
@@ -238,7 +278,11 @@ export default function LiveProductOverlay({
       const data = await res.json();
       if (res.ok && data.success) {
         setQuickComment('');
+        setCommentNotice(null);
         if (data.message) onOptimisticMessage?.(data.message);
+      } else if (data?.error) {
+        setCommentNotice(data.error);
+        setTimeout(() => setCommentNotice(null), 3500);
       }
     } finally {
       setSendingComment(false);
@@ -252,8 +296,20 @@ export default function LiveProductOverlay({
 
   return (
     <>
+      {/* Subtle background tint over the LIVE video when product preview is expanded */}
+      {expanded && product && (
+        <div
+          onClick={() => setExpanded(false)}
+          className="pointer-events-auto absolute inset-0 z-[25] bg-black/40 transition-opacity duration-200"
+        />
+      )}
+
       {/* Right-Edge eBay-style Vertical Action Rail */}
-      <div className="pointer-events-auto absolute right-2.5 top-24 lg:top-14 z-20 flex flex-col items-center gap-2 rounded-2xl bg-black/45 px-1.5 py-2.5 text-white backdrop-blur-md">
+      <div
+        className={`pointer-events-auto absolute right-2.5 top-24 lg:top-14 z-20 flex flex-col items-center gap-2 rounded-2xl bg-black/45 px-1.5 py-2.5 text-white backdrop-blur-md transition-opacity ${
+          expanded ? 'opacity-30 pointer-events-none' : 'opacity-100'
+        }`}
+      >
         <div className="flex flex-col items-center gap-0.5 text-[10px] font-semibold">
           <span className="flex items-center gap-1">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
@@ -301,8 +357,13 @@ export default function LiveProductOverlay({
       </div>
 
       {/* Bottom Floating Stack: Mobile Translucent Chat + eBay-Style Product Overlay Card */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-2 bg-gradient-to-t from-black/90 via-black/50 to-transparent p-2.5 pt-10 pb-[max(0.85rem,env(safe-area-inset-bottom))] sm:p-3.5">
-        {/* Mobile Translucent Chat Preview & Comment Input (eBay LIVE style) */}
+      <div
+        className={`pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col gap-2 bg-gradient-to-t from-black/90 via-black/50 to-transparent p-2.5 pt-10 pb-[max(0.85rem,env(safe-area-inset-bottom))] sm:p-3.5 ${
+          expanded ? 'h-[75%] min-h-[480px] justify-end pt-0 bg-none' : ''
+        }`}
+      >
+        {/* Mobile Translucent Chat Preview & Comment Input (hidden while product is expanded) */}
+        {!expanded && (
         <div className="lg:hidden space-y-2 pr-14">
           {recentOverlayMessages.length > 0 && (
             <div className="space-y-1">
@@ -316,6 +377,12 @@ export default function LiveProductOverlay({
                   <span className="font-medium text-white">{msg.message}</span>
                 </div>
               ))}
+            </div>
+          )}
+
+          {commentNotice && (
+            <div className="pointer-events-auto rounded-xl bg-red-600/90 px-3 py-1.5 text-[11px] font-medium text-white shadow-md backdrop-blur-md">
+              {commentNotice}
             </div>
           )}
 
@@ -356,11 +423,16 @@ export default function LiveProductOverlay({
             </form>
           )}
         </div>
+        )}
 
-        {/* eBay-Style Floating Product Card + Swipe-to-Buy Bar */}
+        {/* eBay-Style Floating Product Card + Swipe-to-Buy Bar (Compact OR Half-Screen Expanded) */}
         {product && (
-          <div className="pointer-events-auto mx-auto w-full max-w-xl">
-            {collapsed ? (
+          <div
+            className={`pointer-events-auto mx-auto w-full max-w-xl ${
+              expanded ? 'h-full flex flex-col' : ''
+            }`}
+          >
+            {collapsed && !expanded ? (
               <div className="flex justify-center">
                 <button
                   type="button"
@@ -374,80 +446,201 @@ export default function LiveProductOverlay({
                 </button>
               </div>
             ) : (
-              <div className="rounded-2xl border border-white/15 bg-neutral-950/82 p-2.5 sm:p-3 text-white shadow-2xl backdrop-blur-md">
-                {/* Product Info Row */}
-                <div className="flex items-center gap-2.5 sm:gap-3">
-                  <Link
-                    href={product.productUrl}
-                    target="_blank"
-                    onClick={() => onTrackEvent('product_click', product.productId)}
-                    className="relative h-12 w-12 sm:h-14 sm:w-14 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-neutral-800"
-                  >
-                    <Image
-                      src={activeImage}
-                      alt={product.name}
-                      fill
-                      sizes="56px"
-                      className="object-cover"
-                    />
-                  </Link>
+              <div
+                onTouchStart={handleCardTouchStart}
+                onTouchEnd={handleCardTouchEnd}
+                className={`rounded-2xl border border-white/15 bg-neutral-950/88 text-white shadow-2xl backdrop-blur-md transition-all duration-200 ${
+                  expanded
+                    ? 'flex h-full flex-col justify-between rounded-3xl p-3.5 sm:p-4'
+                    : 'p-2.5 sm:p-3'
+                }`}
+              >
+                {expanded ? (
+                  /* EXPANDED VIEW: Full-bleed Portrait Image + Larger Name + Sizes + Swipe-to-Buy */
+                  <div className="flex min-h-0 flex-1 flex-col">
+                    {/* Top Drag Handle */}
+                    <div className="mb-1.5 flex items-center justify-center">
+                      <button
+                        type="button"
+                        onClick={() => setExpanded(false)}
+                        aria-label="Collapse product preview"
+                        className="py-1"
+                      >
+                        <span className="block h-1 w-10 rounded-full bg-white/35" />
+                      </button>
+                    </div>
 
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <p className="truncate text-xs sm:text-sm font-semibold text-white">
-                        {product.name}
-                      </p>
+                    {/* Large Edge-to-Edge Product Image (with simple photo switcher if multiple images) */}
+                    <div className="relative min-h-0 flex-1 overflow-hidden rounded-2xl border border-white/15 bg-neutral-900">
+                      <Image
+                        src={activeImage}
+                        alt={product.name}
+                        fill
+                        sizes="(max-width: 640px) 94vw, 520px"
+                        className="object-cover object-top"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setExpanded(false)}
+                        aria-label="Close expanded preview"
+                        className="absolute right-2.5 top-2.5 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md hover:bg-black/80"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
                       {product.isSuperPromo && (
-                        <span className="shrink-0 rounded bg-red-600 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
-                          PROMO
+                        <span className="absolute left-2.5 top-2.5 rounded-md bg-red-600 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+                          SUPER PROMO
                         </span>
+                      )}
+                      {galleryImages.length > 1 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveImageIndex((i) =>
+                                i === 0 ? galleryImages.length - 1 : i - 1
+                              )
+                            }
+                            aria-label="Previous photo"
+                            className="absolute left-2 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm hover:bg-black/75"
+                          >
+                            <ChevronLeft className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveImageIndex((i) => (i + 1) % galleryImages.length)
+                            }
+                            aria-label="Next photo"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm hover:bg-black/75"
+                          >
+                            <ChevronRight className="h-4 w-4" />
+                          </button>
+                          <div className="absolute bottom-2 left-1/2 flex -translate-x-1/2 gap-1.5 rounded-full bg-black/50 px-2 py-1">
+                            {galleryImages.map((_, idx) => (
+                              <span
+                                key={idx}
+                                className={`h-1.5 rounded-full transition-all ${
+                                  idx === activeImageIndex
+                                    ? 'w-4 bg-white'
+                                    : 'w-1.5 bg-white/40'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                        </>
                       )}
                     </div>
 
-                    <div className="mt-0.5 flex items-baseline gap-2">
-                      <span className="text-sm sm:text-base font-bold text-white">
-                        €{activePrice.toFixed(2)}
-                      </span>
-                      {activeOriginalPrice > activePrice && (
-                        <span className="text-[11px] text-white/50 line-through">
-                          €{activeOriginalPrice.toFixed(2)}
+                    {/* Bigger Product Name + Price */}
+                    <div className="mt-2.5">
+                      <h3 className="font-serif text-lg sm:text-xl leading-snug text-white line-clamp-2">
+                        {product.name}
+                      </h3>
+                      <div className="mt-1 flex items-baseline gap-2">
+                        <span className="text-lg font-bold text-white">
+                          €{activePrice.toFixed(2)}
                         </span>
-                      )}
-                      <span className="truncate text-[11px] text-white/65">
-                        {selectedVariant && selectedVariant.trackquantity
-                          ? selectedVariant.quantity <= 0
-                            ? language === 'bg'
-                              ? 'Изчерпан'
-                              : 'Sold out'
+                        {activeOriginalPrice > activePrice && (
+                          <span className="text-xs text-white/50 line-through">
+                            €{activeOriginalPrice.toFixed(2)}
+                          </span>
+                        )}
+                        <span className="ml-auto text-xs text-white/70">
+                          {selectedVariant && selectedVariant.trackquantity
+                            ? selectedVariant.quantity <= 0
+                              ? language === 'bg'
+                                ? 'Изчерпан'
+                                : 'Sold out'
+                              : language === 'bg'
+                                ? `Налични: ${selectedVariant.quantity} · Еконт`
+                                : `${selectedVariant.quantity} left · Econt`
                             : language === 'bg'
-                              ? `Налични: ${selectedVariant.quantity} · Еконт`
-                              : `${selectedVariant.quantity} left · Econt`
-                          : language === 'bg'
-                            ? 'Доставка с Еконт'
-                            : 'Econt delivery'}
-                      </span>
+                              ? 'Доставка с Еконт'
+                              : 'Econt delivery'}
+                        </span>
+                      </div>
                     </div>
                   </div>
+                ) : (
+                  /* COMPACT OVERLAY ROW: Tap image/title or swipe up to expand */
+                  <div className="flex items-center gap-2.5 sm:gap-3">
+                    <button
+                      type="button"
+                      onClick={openExpandedPreview}
+                      aria-label={language === 'bg' ? 'Увеличи продукта' : 'Expand product'}
+                      className="relative h-12 w-12 sm:h-14 sm:w-14 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-neutral-800 transition hover:opacity-90"
+                    >
+                      <Image
+                        src={activeImage}
+                        alt={product.name}
+                        fill
+                        sizes="56px"
+                        className="object-cover"
+                      />
+                    </button>
 
-                  <div className="flex shrink-0 items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => setItemsSheetOpen(true)}
-                      aria-label="Browse items"
-                      className="flex h-8 w-8 items-center justify-center rounded-full text-white/80 transition hover:bg-white/15 hover:text-white"
+                      onClick={openExpandedPreview}
+                      className="min-w-0 flex-1 text-left"
                     >
-                      <ChevronRight className="h-4 w-4" />
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate text-xs sm:text-sm font-semibold text-white">
+                          {product.name}
+                        </p>
+                        {product.isSuperPromo && (
+                          <span className="shrink-0 rounded bg-red-600 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
+                            PROMO
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mt-0.5 flex items-baseline gap-2">
+                        <span className="text-sm sm:text-base font-bold text-white">
+                          €{activePrice.toFixed(2)}
+                        </span>
+                        {activeOriginalPrice > activePrice && (
+                          <span className="text-[11px] text-white/50 line-through">
+                            €{activeOriginalPrice.toFixed(2)}
+                          </span>
+                        )}
+                        <span className="truncate text-[11px] text-white/65">
+                          {selectedVariant && selectedVariant.trackquantity
+                            ? selectedVariant.quantity <= 0
+                              ? language === 'bg'
+                                ? 'Изчерпан'
+                                : 'Sold out'
+                              : language === 'bg'
+                                ? `Налични: ${selectedVariant.quantity} · Еконт`
+                                : `${selectedVariant.quantity} left · Econt`
+                            : language === 'bg'
+                              ? 'Доставка с Еконт'
+                              : 'Econt delivery'}
+                        </span>
+                      </div>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setCollapsed(true)}
-                      aria-label="Minimize product overlay"
-                      className="flex h-8 w-8 items-center justify-center rounded-full text-white/60 transition hover:bg-white/15 hover:text-white"
-                    >
-                      <ChevronDown className="h-4 w-4" />
-                    </button>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={openExpandedPreview}
+                        aria-label="Expand product"
+                        className="flex h-8 w-8 items-center justify-center rounded-full text-white/80 transition hover:bg-white/15 hover:text-white"
+                      >
+                        <ChevronUp className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCollapsed(true)}
+                        aria-label="Minimize product overlay"
+                        className="flex h-8 w-8 items-center justify-center rounded-full text-white/60 transition hover:bg-white/15 hover:text-white"
+                      >
+                        <ChevronDown className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Compact Inline Size Selector */}
                 {product.availableSizes.length > 0 && (
