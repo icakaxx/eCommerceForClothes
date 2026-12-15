@@ -20,7 +20,7 @@ export async function GET(
         *,
         related_product:relatedproductid_ref (
           *,
-          product_types(*)
+          product_types!products_producttypeid_fkey(*)
         )
       `)
       .eq('productid', id)

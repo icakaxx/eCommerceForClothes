@@ -74,7 +74,7 @@ export async function GET(
       .from('products')
       .select(`
         *,
-        ProductType:product_types(*)
+        ProductType:product_types!products_producttypeid_fkey(*)
       `)
       .eq('productid', id)
       .neq('isdeleted', true)

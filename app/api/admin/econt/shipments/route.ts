@@ -45,7 +45,7 @@ function listWindowStart(days: number, dateFrom?: string | null): string {
 }
 
 const ORDER_ITEMS_SELECT = `quantity, price, productvariantid,
-           products(name, product_types(name)),
+           products(name, product_types!products_producttypeid_fkey(name)),
            product_variants(
              product_variant_property_values(
                value,
@@ -116,7 +116,7 @@ export async function GET(request: NextRequest) {
           .select(
             `orderid, order_items(
               quantity, price, productvariantid, selected_size,
-              products(name, product_types(name)),
+              products(name, product_types!products_producttypeid_fkey(name)),
               product_variants(product_variant_property_values(value, properties(name)))
             )`
           )

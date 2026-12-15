@@ -40,7 +40,7 @@ export async function resolveLiveFeaturedProduct(
       promodiscountpercent,
       isdeleted,
       isdisabled,
-      product_types(name),
+      product_types!products_producttypeid_fkey(name),
       product_images(imageurl, productvariantid, isprimary, sortorder),
       product_variants(
         productvariantid,

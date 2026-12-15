@@ -80,7 +80,7 @@ export async function GET(request: NextRequest) {
       .from('products')
       .select(`
         *,
-        product_types(*)
+        product_types!products_producttypeid_fkey(*)
       `)
       .neq('isdeleted', true);
 

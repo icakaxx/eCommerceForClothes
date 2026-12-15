@@ -108,7 +108,7 @@ export async function fetchShipmentQueueProductTypes(
 
   const { data: items } = await supabase
     .from('order_items')
-    .select('products(product_types(name))')
+    .select('products(product_types!products_producttypeid_fkey(name))')
     .in('orderid', orderIds);
 
   const names = new Set<string>();
