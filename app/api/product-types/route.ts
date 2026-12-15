@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase';
 import { logger } from '@/lib/logger';
 import { apiErrorResponse } from '@/lib/api-error';
+import { filterOutSuperPromoProductTypes } from '@/lib/excluded-product-types';
 
 
 // GET - Fetch all product types with counts
@@ -21,13 +22,25 @@ export async function GET(request: NextRequest) {
       });
 
       if (!rpcError && rpcData) {
+        const rpcRows = filterOutSuperPromoProductTypes(
+          (rpcData as any[]).map((item: any) => ({
+            producttypeid: item.producttypeid,
+            name: item.name,
+            parent_producttypeid: item.parent_producttypeid || null,
+          }))
+        );
+        const allowedIds = new Set(rpcRows.map((r) => r.producttypeid));
+        const parentById = new Map(rpcRows.map((r) => [r.producttypeid, r.parent_producttypeid]));
+
         // Transform the data to match expected format
-        const productTypesWithCounts = rpcData.map((item: any) => ({
+        const productTypesWithCounts = (rpcData as any[])
+          .filter((item: any) => allowedIds.has(item.producttypeid))
+          .map((item: any) => ({
           producttypeid: item.producttypeid,
           name: item.name,
           code: item.code || '',
           rfproducttypeid: item.rfproducttypeid,
-          parent_producttypeid: item.parent_producttypeid || null,
+          parent_producttypeid: parentById.get(item.producttypeid) ?? null,
           createdat: item.createdat,
           updatedat: item.updatedat,
           propertiesCount: item.propertiescount || 0,
@@ -134,7 +147,9 @@ export async function GET(request: NextRequest) {
       return apiErrorResponse({ code: 'INTERNAL_ERROR', status: 500, error: error });
     }
 
-    if (!productTypes || productTypes.length === 0) {
+    const visibleProductTypes = filterOutSuperPromoProductTypes(productTypes);
+
+    if (!visibleProductTypes || visibleProductTypes.length === 0) {
       return NextResponse.json({
         success: true,
         productTypes: []
@@ -142,7 +157,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Get all product type IDs
-    const productTypeIds = productTypes.map((pt: any) => pt.producttypeid);
+    const productTypeIds = visibleProductTypes.map((pt: any) => pt.producttypeid);
 
     // Batch fetch all property counts in one query
     const { data: propertiesData, error: propertiesError } = await supabase
@@ -199,7 +214,7 @@ export async function GET(request: NextRequest) {
     });
 
     // Combine results
-    const productTypesWithCounts = productTypes.map((pt: any) => ({
+    const productTypesWithCounts = visibleProductTypes.map((pt: any) => ({
       ...pt,
       propertiesCount: propertiesCountMap[pt.producttypeid] || 0,
       productsCount: productsCountMap[pt.producttypeid] || 0

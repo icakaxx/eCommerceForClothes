@@ -16,6 +16,7 @@ import { useAuth } from '@/context/AuthContext';
 import { translations } from '@/lib/translations';
 import { isListedOnStorefront } from '@/lib/product-availability';
 import { isSizePropertyKey, productHasSizeInStock } from '@/lib/variant-stock';
+import { productMatchesCategoryFilter } from '@/lib/product-category-filter';
 
 interface StorePageProps {
   products: Product[];
@@ -63,30 +64,8 @@ export default function StorePage({ products, currentPage }: StorePageProps) {
   const filteredProducts = products.filter(p => {
     if (!isListedOnStorefront(p)) return false;
 
-    // Category/Product Type filtering with hierarchy support
-    if (activeCategoryFilter === 'all') {
-      // Show all products
-    } else {
-      // Check if we're filtering by product type ID (new system)
-      const productType = productTypes.find(type => type.producttypeid === activeCategoryFilter);
-      if (productType) {
-        // If this is a parent category, include products from all child categories
-        const isParentCategory = productType.children && productType.children.length > 0;
-        if (isParentCategory) {
-          // Get all child category IDs
-          const childCategoryIds = productType.children!.map(child => child.producttypeid);
-          // Include products from parent or any child
-          const matchesParent = p.productTypeID === activeCategoryFilter;
-          const matchesChild = childCategoryIds.includes(p.productTypeID || '');
-          if (!matchesParent && !matchesChild) return false;
-        } else {
-          // Leaf category - only show products from this exact category
-          if (p.productTypeID !== activeCategoryFilter) return false;
-        }
-      } else {
-        // Fallback to legacy category filtering
-        if (p.category !== activeCategoryFilter) return false;
-      }
+    if (!productMatchesCategoryFilter(p, activeCategoryFilter, productTypes)) {
+      return false;
     }
 
     // Property-based filtering

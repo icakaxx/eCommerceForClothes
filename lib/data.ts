@@ -23,6 +23,8 @@ export interface Product {
   promodiscountpercent?: number | null;
   // New fields for product type system
   productTypeID?: string;
+  producttypeids?: string[];
+  additionalProductTypeIds?: string[];
   propertyValues?: Record<string, string | string[]>; // property name -> value(s) mapping
   variants?: any[]; // Product variants from database
   Variants?: any[]; // Product variants from database (alternative naming)

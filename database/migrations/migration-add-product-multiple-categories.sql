@@ -25,3 +25,8 @@ DO UPDATE SET is_primary = EXCLUDED.is_primary;
 
 GRANT SELECT ON public.product_product_types TO anon, authenticated;
 GRANT ALL ON public.product_product_types TO service_role;
+
+-- Run this last so the SQL editor shows a result (DDL/INSERT alone often report "No rows returned").
+SELECT
+  (SELECT COUNT(*)::int FROM public.product_product_types) AS membership_rows,
+  (SELECT COUNT(*)::int FROM public.products WHERE producttypeid IS NOT NULL AND isdeleted IS NOT TRUE) AS products_with_primary_category;

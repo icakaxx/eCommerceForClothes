@@ -14,6 +14,7 @@ import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
 import { useProducts } from '@/context/ProductContext';
 import { isAwaitingRestock, isListedOnStorefront } from '@/lib/product-availability';
+import { productListedInCategory } from '@/lib/product-category-filter';
 import StoreLanguageToggle from '@/components/StoreLanguageToggle';
 
 interface HeaderProps {
@@ -39,10 +40,9 @@ export default function Header({ isAdmin, setIsAdmin }: HeaderProps) {
   const dropdownRef = useRef<HTMLDivElement>(null);
   const hoverTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Create nav items - Super Promo, For Him, For Her, Accessories
+  // Create nav items - For Him, For Her, Accessories
   // (LIVE is intentionally hidden from header during private production testing; accessible directly at /live)
   const allNavItems = [
-    { id: 'super-promo', label: t.superPromo || 'SUPER PROMO', path: '/super-promo' },
     { id: 'for-him', label: t.forHim, path: '/for-him' },
     { id: 'for-her', label: t.forHer, path: '/for-her' },
     { id: 'accessories', label: t.accessories, path: '/accessories' }
@@ -50,7 +50,6 @@ export default function Header({ isAdmin, setIsAdmin }: HeaderProps) {
 
   const getCurrentPage = () => {
     if (pathname === '/for-him') return 'for-him';
-    if (pathname === '/super-promo') return 'super-promo';
     if (pathname === '/for-her') return 'for-her';
     if (pathname === '/accessories') return 'accessories';
     return '';
@@ -91,10 +90,7 @@ export default function Header({ isAdmin, setIsAdmin }: HeaderProps) {
           if (productRfProductTypeId === null || productRfProductTypeId === undefined) return false;
           if (Number(productRfProductTypeId) !== Number(rfProductTypeId)) return false;
           
-          const productTypeId = p.productTypeID || (p as any).producttypeid;
-          const productTypeIdStr = String(productTypeId);
-          const categoryIdStr = String(categoryId);
-          return productTypeIdStr === categoryIdStr;
+          return productListedInCategory(p, String(categoryId));
         });
         
         if (hasDirectProducts) return true;
@@ -130,7 +126,6 @@ export default function Header({ isAdmin, setIsAdmin }: HeaderProps) {
 
   // Filter nav items to only show those with available categories
   const navItems = allNavItems.filter(item => {
-    if (item.id === 'super-promo') return true;
     const categories = getCategoriesForNavItem(item.id);
     return categories.length > 0;
   });
@@ -180,10 +175,7 @@ export default function Header({ isAdmin, setIsAdmin }: HeaderProps) {
       
       // If categoryId is provided, filter by that category
       if (categoryId !== null && categoryId !== undefined) {
-        const productTypeId = p.productTypeID || (p as any).producttypeid;
-        const categoryIdStr = String(categoryId);
-        const productTypeIdStr = String(productTypeId);
-        return productTypeIdStr === categoryIdStr;
+        return productListedInCategory(p, String(categoryId));
       }
       
       return true;

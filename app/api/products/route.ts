@@ -88,9 +88,45 @@ export async function GET(request: NextRequest) {
       query = query.eq('isdisabled', false);
     }
 
-    // Filter by rfproducttypeid if provided
+    // Section filter: primary rfproducttypeid OR any category membership in this section.
     if (rfproducttypeid) {
-      query = query.eq('rfproducttypeid', parseInt(rfproducttypeid));
+      const rf = parseInt(rfproducttypeid, 10);
+      const sectionProductIds = new Set<string>();
+
+      let rfProductsQuery = supabase
+        .from('products')
+        .select('productid')
+        .eq('rfproducttypeid', rf)
+        .neq('isdeleted', true);
+      if (hideDisabledProducts) {
+        rfProductsQuery = rfProductsQuery.eq('isdisabled', false);
+      }
+      const { data: rfProducts } = await rfProductsQuery;
+      for (const row of rfProducts ?? []) {
+        if (row.productid) sectionProductIds.add(row.productid);
+      }
+
+      const { data: sectionTypes } = await supabase
+        .from('product_types')
+        .select('producttypeid')
+        .eq('rfproducttypeid', rf);
+      const sectionTypeIds = (sectionTypes ?? []).map((t: { producttypeid: string }) => t.producttypeid);
+      if (sectionTypeIds.length > 0) {
+        const { data: memberships, error: membershipsError } = await supabase
+          .from('product_product_types')
+          .select('productid')
+          .in('producttypeid', sectionTypeIds);
+        if (!membershipsError) {
+          for (const row of memberships ?? []) {
+            if (row.productid) sectionProductIds.add(row.productid);
+          }
+        }
+      }
+
+      if (sectionProductIds.size === 0) {
+        return NextResponse.json({ success: true, products: [] });
+      }
+      query = query.in('productid', [...sectionProductIds]);
     }
 
     // Filter by any category membership (primary or additional). Fall back to
