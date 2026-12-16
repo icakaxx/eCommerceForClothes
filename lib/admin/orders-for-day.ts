@@ -7,7 +7,7 @@ export type OrdersForDayLineInput = {
   orderid: string;
   quantity?: number | null;
   price?: number | null;
-  products?: unknown;
+  products?: { name?: string | null } | Array<{ name?: string | null }> | null;
   product_variants?: unknown;
   selected_size?: string | null;
 };

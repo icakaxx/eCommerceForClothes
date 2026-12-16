@@ -7,13 +7,23 @@ import { enrichOrdersWithVariantDetails } from '@/lib/enrich-order-item-variants
 import { buildOrdersForDayReport } from '@/lib/admin/orders-for-day';
 import { sofiaDayBounds } from '@/lib/sofia-day-bounds';
 
-const ORDER_ITEM_SELECT = `orderid, quantity, price, productid, productvariantid, selected_size,
-  products(name),
-  product_variants(product_variant_property_values(value, properties(name)))`;
+const ORDER_ITEM_SELECT =
+  'orderid, quantity, price, productid, productvariantid, selected_size, products(name), product_variants(product_variant_property_values(value, properties(name)))';
 
-const ORDER_ITEM_SELECT_FALLBACK = `orderid, quantity, price, productid, productvariantid,
-  products(name),
-  product_variants(product_variant_property_values(value, properties(name)))`;
+const ORDER_ITEM_SELECT_FALLBACK =
+  'orderid, quantity, price, productid, productvariantid, products(name), product_variants(product_variant_property_values(value, properties(name)))';
+
+type OrderItemRow = Record<string, unknown>;
+
+async function fetchOrderItemsForChunk(orderIds: string[], withSelectedSize: boolean): Promise<OrderItemRow[]> {
+  const select = withSelectedSize ? ORDER_ITEM_SELECT : ORDER_ITEM_SELECT_FALLBACK;
+  const { data, error } = await (supabaseAdmin as any)
+    .from('order_items')
+    .select(select)
+    .in('orderid', orderIds);
+  if (error) throw error;
+  return (data ?? []) as unknown as OrderItemRow[];
+}
 
 export async function GET(request: NextRequest) {
   return withAdminAuth(request, async () => {
@@ -52,35 +62,40 @@ export async function GET(request: NextRequest) {
 
       const orderList = orders ?? [];
       const orderIds = orderList.map((o) => String(o.orderid));
-      let items: Record<string, unknown>[] = [];
+      const items: OrderItemRow[] = [];
 
       if (orderIds.length) {
         const chunks: string[][] = [];
         for (let i = 0; i < orderIds.length; i += 150) chunks.push(orderIds.slice(i, i + 150));
 
-        let useFallback = false;
+        let withoutSelectedSize = false;
         for (const chunk of chunks) {
-          const select = useFallback ? ORDER_ITEM_SELECT_FALLBACK : ORDER_ITEM_SELECT;
-          const { data, error } = await supabaseAdmin.from('order_items').select(select).in('orderid', chunk);
-          if (error && !useFallback && /selected_size/i.test(String(error.message)) && error.code === '42703') {
-            useFallback = true;
-            const retry = await supabaseAdmin.from('order_items').select(ORDER_ITEM_SELECT_FALLBACK).in('orderid', chunk);
-            if (retry.data?.length) items.push(...retry.data);
-            continue;
-          }
-          if (error) {
+          try {
+            const rows = await fetchOrderItemsForChunk(chunk, !withoutSelectedSize);
+            if (rows.length) items.push(...rows);
+          } catch (err: unknown) {
+            const pgErr = err as { message?: string; code?: string };
+            if (
+              !withoutSelectedSize &&
+              /selected_size/i.test(String(pgErr.message ?? '')) &&
+              pgErr.code === '42703'
+            ) {
+              withoutSelectedSize = true;
+              const rows = await fetchOrderItemsForChunk(chunk, false);
+              if (rows.length) items.push(...rows);
+              continue;
+            }
             return structuredAdminErrorResponse({
               code: 'DB_ERROR',
               title: 'Редовете не се заредиха',
-              message: error.message,
+              message: pgErr.message ?? 'Database error',
               retryable: true,
               status: 500,
             });
           }
-          if (data?.length) items.push(...data);
         }
 
-        await enrichOrdersWithVariantDetails(supabaseAdmin, [{ order_items: items } as Record<string, unknown>]);
+        await enrichOrdersWithVariantDetails(supabaseAdmin, [{ order_items: items }]);
       }
 
       const report = buildOrdersForDayReport({
