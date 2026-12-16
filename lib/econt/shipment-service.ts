@@ -206,6 +206,86 @@ export async function buildReceiverContext(order: Record<string, unknown>, draft
   };
 }
 
+/** Clears the active AWB so validate/create can run again; keeps old numbers in history. */
+export async function prepareShipmentReissue(params: { shipmentId: string; adminId: string }) {
+  const { data: shipment, error } = await supabaseAdmin
+    .from('econt_shipments')
+    .select('*')
+    .eq('id', params.shipmentId)
+    .single();
+  if (error || !shipment) {
+    throw new EcontAppError({
+      code: 'NOT_FOUND',
+      title: 'Пратката не е намерена',
+      message: 'Липсва запис.',
+      httpStatus: 404,
+    });
+  }
+  if (!shipment.shipment_number) {
+    throw new EcontAppError({
+      code: 'NO_LABEL',
+      title: 'Няма активна товарителница',
+      message: 'Използвайте „Направи товарителница“ вместо повторно издаване.',
+      httpStatus: 400,
+    });
+  }
+
+  const oldNumber = String(shipment.shipment_number);
+  const previous = Array.isArray(shipment.previous_shipment_numbers)
+    ? shipment.previous_shipment_numbers.map(String)
+    : [];
+  if (!previous.includes(oldNumber)) previous.push(oldNumber);
+
+  const { data: updated, error: updateError } = await supabaseAdmin
+    .from('econt_shipments')
+    .update({
+      previous_shipment_numbers: previous,
+      shipment_number: null,
+      label_pdf_url: null,
+      validation_state: 'none',
+      validation_hash: null,
+      validation_expires_at: null,
+      creation_state: 'draft',
+      normalized_delivery_status: 'prepared',
+      raw_delivery_status: null,
+      collected_cod_amount: null,
+      collected_cod_currency: null,
+      collected_cod_at: null,
+      paid_cod_amount: null,
+      paid_cod_currency: null,
+      paid_cod_at: null,
+      returned_at: null,
+      last_sync_at: null,
+      last_sync_error: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', params.shipmentId)
+    .select('*')
+    .single();
+
+  if (updateError || !updated) {
+    throw new EcontAppError({
+      code: 'REISSUE_FAILED',
+      title: 'Неуспешно нулиране',
+      message: updateError?.message?.includes('previous_shipment_numbers')
+        ? 'Пуснете migration-add-econt-shipment-reissue.sql в Supabase.'
+        : 'Не успяхме да подготвим нова товарителница.',
+      httpStatus: 500,
+    });
+  }
+
+  await logShipmentAudit({
+    shipmentId: params.shipmentId,
+    orderId: shipment.order_id,
+    adminId: params.adminId,
+    operation: 'reissue_prepare',
+    result: 'success',
+    payload: { replacedShipmentNumber: oldNumber, previousShipmentNumbers: previous },
+  });
+
+  return updated;
+}
+
 export async function validateAndPersistShipment(params: {
   shipmentId: string;
   adminId: string;

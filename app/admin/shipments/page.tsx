@@ -149,6 +149,7 @@ function buildEcontShipmentDetailsJson(order: Record<string, unknown>, shipment:
       id: shipment.id,
       environment: shipment.environment,
       shipmentNumber: shipment.shipment_number ?? null,
+      previousShipmentNumbers: shipment.previous_shipment_numbers ?? [],
       senderProfileId: shipment.sender_profile_id,
       senderSnapshot: shipment.sender_snapshot ?? null,
       receiverSnapshot: shipment.receiver_snapshot ?? null,
@@ -292,6 +293,40 @@ export default function AdminShipmentsPage() {
       setSenderProfileId(def.id);
     }
   }, [senders, senderProfileId]);
+
+  const reissueLabel = async (orderId: string, shipmentId: string) => {
+    const confirmed = window.confirm(
+      'Ще издадете НОВА товарителница с нов номер. Старият номер остава в историята, но в Еконт може да е все още активен — анулирайте го там при нужда. Продължавате ли?'
+    );
+    if (!confirmed) return;
+    setActionError(null);
+    const res = await fetch(`/api/admin/econt/shipments/${encodeURIComponent(shipmentId)}/reissue`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(await adminAuthHeaders()) },
+    });
+    const data = await res.json();
+    if (!data.success) {
+      const err = data.error;
+      setActionError(
+        typeof err === 'object' && err?.message
+          ? `${err.title ? `${err.title}: ` : ''}${err.message}`
+          : 'Неуспешно нулиране за нова товарителница'
+      );
+      return;
+    }
+    setRows((current) =>
+      current.map((row) =>
+        row.order?.orderid === orderId
+          ? {
+              ...row,
+              labelState: 'draft',
+              shipment: data.shipment,
+            }
+          : row
+      )
+    );
+    await openLabelModal(orderId);
+  };
 
   const openLabelModal = async (orderId: string) => {
     setActionError(null);
@@ -726,17 +761,29 @@ export default function AdminShipmentsPage() {
                           <span className="font-mono text-xs text-gray-600">{shipment.shipment_number}</span>
                         ) : null}
                         {labelCreated ? (
-                          <button
-                            type="button"
-                            className={`ml-auto rounded-lg border px-3 py-1.5 ${
-                              highlight === 'latest'
-                                ? 'border-amber-700 text-amber-950'
-                                : 'border-emerald-700 text-emerald-800'
-                            }`}
-                            onClick={() => setExpanded({ ...expanded, [id]: true })}
-                          >
-                            Детайли
-                          </button>
+                          <div className="ml-auto flex flex-wrap items-center gap-2">
+                            {shipment?.id ? (
+                              <button
+                                type="button"
+                                className="rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs text-gray-800 hover:bg-gray-50"
+                                onClick={() => reissueLabel(id, String(shipment.id))}
+                                title="Нова товарителница с друг номер"
+                              >
+                                Нова товарителница
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              className={`rounded-lg border px-3 py-1.5 ${
+                                highlight === 'latest'
+                                  ? 'border-amber-700 text-amber-950'
+                                  : 'border-emerald-700 text-emerald-800'
+                              }`}
+                              onClick={() => setExpanded({ ...expanded, [id]: true })}
+                            >
+                              Детайли
+                            </button>
+                          </div>
                         ) : (
                           <button
                             type="button"
@@ -786,6 +833,13 @@ export default function AdminShipmentsPage() {
                           {shipment?.shipment_number && (
                             <div><strong>Номер пратка:</strong> {shipment.shipment_number}</div>
                           )}
+                          {Array.isArray(shipment?.previous_shipment_numbers) &&
+                          shipment.previous_shipment_numbers.length > 0 ? (
+                            <div>
+                              <strong>Предишни номера:</strong>{' '}
+                              {shipment.previous_shipment_numbers.join(', ')}
+                            </div>
+                          ) : null}
                           <div className="pt-2">
                             <div className="mb-1 flex flex-wrap items-center gap-2">
                               <strong>Данни за Econt (JSON)</strong>

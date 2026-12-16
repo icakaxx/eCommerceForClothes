@@ -13,7 +13,9 @@ import {
   findVariantForExactOptions,
   getOptionStockQuantity,
   getOptionStockStatus,
+  isSizePropertyKey,
   LOW_STOCK_MAX,
+  sortSizeValues,
 } from '@/lib/variant-stock';
 import {
   buildCartPropertyValuesFromOptions,
@@ -347,10 +349,16 @@ const AddToCartModal: React.FC<AddToCartModalProps> = ({ isOpen, onClose, produc
             {Object.keys(availableOptions).length > 0 && (
               <>
                 {Object.entries(availableOptions).map(([propertyName, values]) => {
-                  const propertyLabel = propertyName === 'size' ? t.size : 
-                                       propertyName === 'colour' || propertyName === 'color' ? t.color :
-                                       propertyName.charAt(0).toUpperCase() + propertyName.slice(1);
-                  const isSelected = selectedOptions[propertyName];
+                  const displayName = propertyNameMap[propertyName] || propertyName;
+                  const propertyLabel =
+                    propertyName === 'size'
+                      ? t.size
+                      : propertyName === 'colour' || propertyName === 'color'
+                        ? t.color
+                        : displayName;
+                  const sortedValues = isSizePropertyKey(propertyName, displayName)
+                    ? sortSizeValues(Array.from(values))
+                    : [...values].sort((a, b) => a.localeCompare(b, 'bg'));
                   
                   return (
                     <div key={propertyName}>
@@ -358,7 +366,7 @@ const AddToCartModal: React.FC<AddToCartModalProps> = ({ isOpen, onClose, produc
                         {propertyLabel} <span className="text-red-500">*</span>
                 </label>
                 <div className="grid grid-cols-3 gap-2">
-                        {Array.from(values).map((value) => {
+                        {sortedValues.map((value) => {
                           const optionQty = getOptionStockQuantity(
                             variants,
                             selectedOptions,
