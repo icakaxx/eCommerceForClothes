@@ -231,57 +231,103 @@ export async function prepareShipmentReissue(params: { shipmentId: string; admin
   }
 
   const oldNumber = String(shipment.shipment_number);
-  const previous = Array.isArray(shipment.previous_shipment_numbers)
-    ? shipment.previous_shipment_numbers.map(String)
+  const previousFromColumn = Array.isArray((shipment as { previous_shipment_numbers?: string[] }).previous_shipment_numbers)
+    ? (shipment as { previous_shipment_numbers: string[] }).previous_shipment_numbers.map(String)
     : [];
+  const diagnosticsBase =
+    shipment.diagnostics && typeof shipment.diagnostics === 'object' && !Array.isArray(shipment.diagnostics)
+      ? ({ ...(shipment.diagnostics as Record<string, unknown>) } as Record<string, unknown>)
+      : {};
+  const fromDiagnostics = Array.isArray(diagnosticsBase.previousShipmentNumbers)
+    ? diagnosticsBase.previousShipmentNumbers.map(String)
+    : [];
+  const previous = [...new Set([...previousFromColumn, ...fromDiagnostics])];
   if (!previous.includes(oldNumber)) previous.push(oldNumber);
 
-  const { data: updated, error: updateError } = await supabaseAdmin
+  const diagnostics = {
+    ...diagnosticsBase,
+    previousShipmentNumbers: previous,
+    lastReplacedShipmentNumber: oldNumber,
+    lastReissuedAt: new Date().toISOString(),
+  };
+
+  const resetFields = {
+    shipment_number: null,
+    label_pdf_url: null,
+    validation_state: 'none',
+    validation_hash: null,
+    validation_expires_at: null,
+    creation_state: 'draft',
+    normalized_delivery_status: 'prepared',
+    raw_delivery_status: null,
+    collected_cod_amount: null,
+    collected_cod_currency: null,
+    collected_cod_at: null,
+    paid_cod_amount: null,
+    paid_cod_currency: null,
+    paid_cod_at: null,
+    returned_at: null,
+    last_sync_at: null,
+    last_sync_error: null,
+    diagnostics,
+    updated_at: new Date().toISOString(),
+  };
+
+  let updated: typeof shipment | null = null;
+  let updateError: { message?: string } | null = null;
+
+  const withHistoryColumn = await supabaseAdmin
     .from('econt_shipments')
-    .update({
-      previous_shipment_numbers: previous,
-      shipment_number: null,
-      label_pdf_url: null,
-      validation_state: 'none',
-      validation_hash: null,
-      validation_expires_at: null,
-      creation_state: 'draft',
-      normalized_delivery_status: 'prepared',
-      raw_delivery_status: null,
-      collected_cod_amount: null,
-      collected_cod_currency: null,
-      collected_cod_at: null,
-      paid_cod_amount: null,
-      paid_cod_currency: null,
-      paid_cod_at: null,
-      returned_at: null,
-      last_sync_at: null,
-      last_sync_error: null,
-      updated_at: new Date().toISOString(),
-    })
+    .update({ ...resetFields, previous_shipment_numbers: previous })
     .eq('id', params.shipmentId)
     .select('*')
     .single();
+
+  updated = withHistoryColumn.data;
+  updateError = withHistoryColumn.error;
+
+  const missingHistoryColumn =
+    updateError &&
+    (/previous_shipment_numbers/i.test(String(updateError.message ?? '')) ||
+      (updateError as { code?: string }).code === '42703');
+
+  if (missingHistoryColumn) {
+    const fallback = await supabaseAdmin
+      .from('econt_shipments')
+      .update(resetFields)
+      .eq('id', params.shipmentId)
+      .select('*')
+      .single();
+    updated = fallback.data;
+    updateError = fallback.error;
+  }
 
   if (updateError || !updated) {
     throw new EcontAppError({
       code: 'REISSUE_FAILED',
       title: 'Неуспешно нулиране',
-      message: updateError?.message?.includes('previous_shipment_numbers')
-        ? 'Пуснете migration-add-econt-shipment-reissue.sql в Supabase.'
-        : 'Не успяхме да подготвим нова товарителница.',
+      message:
+        updateError?.message ??
+        'Не успяхме да подготвим нова товарителница. Проверете миграцията за reissue в Supabase.',
+      suggestion: updateError?.message?.includes('previous_shipment_numbers')
+        ? 'Пуснете database/migrations/migration-add-econt-shipment-reissue.sql (или разчитайте на diagnostics след deploy).'
+        : undefined,
       httpStatus: 500,
     });
   }
 
-  await logShipmentAudit({
+  try {
+    await logShipmentAudit({
     shipmentId: params.shipmentId,
     orderId: shipment.order_id,
     adminId: params.adminId,
     operation: 'reissue_prepare',
     result: 'success',
-    payload: { replacedShipmentNumber: oldNumber, previousShipmentNumbers: previous },
-  });
+      payload: { replacedShipmentNumber: oldNumber, previousShipmentNumbers: previous },
+    });
+  } catch {
+    // Audit log failure must not block reissue.
+  }
 
   return updated;
 }

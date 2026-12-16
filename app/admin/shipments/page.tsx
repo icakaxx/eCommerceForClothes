@@ -150,7 +150,13 @@ function buildEcontShipmentDetailsJson(order: Record<string, unknown>, shipment:
       id: shipment.id,
       environment: shipment.environment,
       shipmentNumber: shipment.shipment_number ?? null,
-      previousShipmentNumbers: shipment.previous_shipment_numbers ?? [],
+      previousShipmentNumbers: (() => {
+        const fromCol = shipment.previous_shipment_numbers;
+        if (Array.isArray(fromCol) && fromCol.length) return fromCol;
+        const diag = shipment.diagnostics as Record<string, unknown> | undefined;
+        const fromDiag = diag?.previousShipmentNumbers;
+        return Array.isArray(fromDiag) ? fromDiag : [];
+      })(),
       senderProfileId: shipment.sender_profile_id,
       senderSnapshot: shipment.sender_snapshot ?? null,
       receiverSnapshot: shipment.receiver_snapshot ?? null,
@@ -308,11 +314,12 @@ export default function AdminShipmentsPage() {
     const data = await res.json();
     if (!data.success) {
       const err = data.error;
-      setActionError(
+      const message =
         typeof err === 'object' && err?.message
-          ? `${err.title ? `${err.title}: ` : ''}${err.message}`
-          : 'Неуспешно нулиране за нова товарителница'
-      );
+          ? `${err.title ? `${err.title}: ` : ''}${err.message}${err.suggestion ? ` — ${err.suggestion}` : ''}`
+          : 'Неуспешно нулиране за нова товарителница';
+      setActionError(message);
+      window.alert(message);
       return;
     }
     setRows((current) =>
@@ -494,6 +501,14 @@ export default function AdminShipmentsPage() {
       <AdminPage>
         <PageHeader title="Товарителници" />
         <EcontDemoBanner />
+        {actionError ? (
+          <div
+            className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+            role="alert"
+          >
+            {actionError}
+          </div>
+        ) : null}
         <div className="mb-4 flex gap-2">
           <button type="button" className={`rounded-full px-4 py-2 text-sm ${tab === 'labels' ? 'bg-black text-white' : 'border'}`} onClick={() => setTab('labels')}>
             Поръчки
