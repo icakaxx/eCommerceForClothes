@@ -15,8 +15,9 @@ import { formatEur, parseMoney, roundMoney } from '@/lib/econt/money';
 import { formatAdminOrderItemLine, variantDisplayFromOrderItem, orderItemProductName } from '@/lib/order-item-display';
 import { orderItemSizeLabel, productTypeNameFromOrderItem } from '@/lib/econt/shipment-product-filter';
 import { sortSizeValues } from '@/lib/variant-stock';
+import OrdersForDayPanel from '../components/econt/OrdersForDayPanel';
 
-type Tab = 'labels' | 'products' | 'senders';
+type Tab = 'labels' | 'products' | 'dayOrders' | 'senders';
 
 /** Page numbers for pagination bar (1 = newest orders). Inserts gaps as 0 for ellipsis. */
 function shipmentPaginationItems(current: number, totalPages: number): number[] {
@@ -500,6 +501,9 @@ export default function AdminShipmentsPage() {
           <button type="button" className={`rounded-full px-4 py-2 text-sm ${tab === 'products' ? 'bg-black text-white' : 'border'}`} onClick={() => setTab('products')}>
             По продукти
           </button>
+          <button type="button" className={`rounded-full px-4 py-2 text-sm ${tab === 'dayOrders' ? 'bg-black text-white' : 'border'}`} onClick={() => setTab('dayOrders')}>
+            Поръчки за деня
+          </button>
           <button type="button" className={`rounded-full px-4 py-2 text-sm ${tab === 'senders' ? 'bg-black text-white' : 'border'}`} onClick={() => setTab('senders')}>
             Данни за подател
           </button>
@@ -507,6 +511,8 @@ export default function AdminShipmentsPage() {
 
         {tab === 'senders' ? (
           <SenderProfilesPanel onSendersChanged={reloadSenders} />
+        ) : tab === 'dayOrders' ? (
+          <OrdersForDayPanel />
         ) : tab === 'products' ? (
           loading ? (
             <p>Зареждане...</p>
