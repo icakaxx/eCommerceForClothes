@@ -12,6 +12,7 @@ export const TRACKING_ORDER_STATUSES = [
   'picked_up',
   'returned',
   'waiting_for_stock',
+  'no_answer',
 ] as const;
 
 export type TrackingOrderStatus = (typeof TRACKING_ORDER_STATUSES)[number];

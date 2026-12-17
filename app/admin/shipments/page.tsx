@@ -4,6 +4,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ChevronDown, ChevronUp, Check, CheckCircle2, Printer, Sparkles } from 'lucide-react';
 import { shipmentRowHighlight } from '@/lib/econt/row-highlight';
+import {
+  orderRowSurfaceClass,
+  SHIPMENT_CALL_STATUS_OPTIONS,
+  shipmentCallStatusFieldClass,
+  shipmentCallStatusSelectValue,
+  type ShipmentCallStatusValue,
+} from '@/lib/admin/shipment-order-call-status';
 import AdminLayout from '../components/AdminLayout';
 import EcontDemoBanner from '../components/econt/EcontDemoBanner';
 import SenderProfilesPanel, { useSenderOptions } from '../components/econt/SenderProfilesPanel';
@@ -16,6 +23,7 @@ import { formatAdminOrderItemLine, variantDisplayFromOrderItem, orderItemProduct
 import { orderItemSizeLabel, productTypeNameFromOrderItem } from '@/lib/econt/shipment-product-filter';
 import { sortSizeValues } from '@/lib/variant-stock';
 import OrdersForDayPanel from '../components/econt/OrdersForDayPanel';
+import ClickToCallPhone from '../components/econt/ClickToCallPhone';
 
 type Tab = 'labels' | 'products' | 'dayOrders' | 'senders';
 
@@ -67,16 +75,6 @@ function shipmentStatusBadge(highlight: ReturnType<typeof shipmentRowHighlight>)
       Без товарителница
     </span>
   );
-}
-
-function rowHighlightClass(highlight: ReturnType<typeof shipmentRowHighlight>) {
-  if (highlight === 'latest') {
-    return 'border-amber-300 bg-amber-50 ring-1 ring-amber-200/80';
-  }
-  if (highlight === 'created') {
-    return 'border-emerald-200 bg-emerald-50/80';
-  }
-  return 'border-gray-200 bg-white';
 }
 
 function recipientForShipment(
@@ -233,6 +231,7 @@ export default function AdminShipmentsPage() {
   } | null>(null);
   const [productGroups, setProductGroups] = useState<any[]>([]);
   const [expandedProducts, setExpandedProducts] = useState<Record<string, boolean>>({});
+  const [statusSaving, setStatusSaving] = useState<Record<string, boolean>>({});
   const [successInfo, setSuccessInfo] = useState<{
     shipmentNumber: string;
     pdfURL: string | null;
@@ -300,6 +299,34 @@ export default function AdminShipmentsPage() {
       setSenderProfileId(def.id);
     }
   }, [senders, senderProfileId]);
+
+  const updateCallStatus = async (orderId: string, nextStatus: ShipmentCallStatusValue) => {
+    setStatusSaving((prev) => ({ ...prev, [orderId]: true }));
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...(await adminAuthHeaders()) },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        setActionError(data.error ?? 'Неуспешна промяна на статуса');
+        return;
+      }
+      setRows((current) =>
+        current.map((row) =>
+          row.order?.orderid === orderId
+            ? { ...row, order: { ...row.order, status: nextStatus } }
+            : row
+        )
+      );
+    } catch {
+      setActionError('Мрежова грешка при статуса');
+    } finally {
+      setStatusSaving((prev) => ({ ...prev, [orderId]: false }));
+    }
+  };
 
   const reissueLabel = async (orderId: string, shipmentId: string) => {
     const confirmed = window.confirm(
@@ -743,10 +770,16 @@ export default function AdminShipmentsPage() {
                     shipmentId: shipment?.id ?? null,
                     latestShipmentId: latestCreated?.shipmentId ?? null,
                   });
+                  const callStatusValue = shipmentCallStatusSelectValue(String(order.status ?? ''));
+                  const callStatusFieldClass = shipmentCallStatusFieldClass(String(order.status ?? ''));
                   return (
                     <div
                       key={id}
-                      className={`rounded-xl border ${rowHighlightClass(highlight)}`}
+                      className={`rounded-xl border ${orderRowSurfaceClass({
+                        labelCreated,
+                        shipmentHighlight: highlight,
+                        orderStatus: String(order.status ?? ''),
+                      })}`}
                     >
                       <div className="flex flex-wrap items-center gap-3 p-3 text-sm">
                         <button type="button" onClick={() => setExpanded({ ...expanded, [id]: !open })} aria-label="Разшири">
@@ -773,10 +806,26 @@ export default function AdminShipmentsPage() {
                         <span className="inline-flex items-center gap-1.5">
                           {customer.firstname} {customer.lastname}
                         </span>
-                        <span>{customer.telephone}</span>
+                        <ClickToCallPhone phone={customer.telephone} prominent />
                         <span>{customer.city}</span>
                         <span>{order.deliverytype}</span>
                         <span>{formatEur(codAmount)} COD</span>
+                        <select
+                          className={`max-w-[10.5rem] shrink-0 rounded-lg border px-2 py-1.5 text-xs font-medium ${callStatusFieldClass}`}
+                          value={callStatusValue}
+                          disabled={Boolean(statusSaving[id])}
+                          title="Статус при обаждане за потвърждение"
+                          onChange={(e) => {
+                            const next = e.target.value as ShipmentCallStatusValue;
+                            if (next !== callStatusValue) void updateCallStatus(id, next);
+                          }}
+                        >
+                          {SHIPMENT_CALL_STATUS_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.labelBg}
+                            </option>
+                          ))}
+                        </select>
                         {shipmentStatusBadge(highlight)}
                         {shipment?.shipment_number ? (
                           <span className="font-mono text-xs text-gray-600">{shipment.shipment_number}</span>
@@ -961,7 +1010,9 @@ export default function AdminShipmentsPage() {
                 </div>
                 <div className="flex justify-between gap-3">
                   <dt className="text-gray-500">Телефон</dt>
-                  <dd className="text-right">{successInfo.recipientPhone}</dd>
+                  <dd className="text-right">
+                    <ClickToCallPhone phone={successInfo.recipientPhone} />
+                  </dd>
                 </div>
                 <div className="flex justify-between gap-3">
                   <dt className="text-gray-500">Населено място</dt>

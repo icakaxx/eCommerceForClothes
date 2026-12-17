@@ -27,6 +27,9 @@ export function getOrderStatusVariant(status: string): BadgeVariant {
   if (normalized === 'confirmed') {
     return 'primary';
   }
+  if (normalized === 'no_answer') {
+    return 'warning';
+  }
   if (normalized === 'pending' || normalized === 'processing' || normalized === 'awaiting') {
     return 'warning';
   }

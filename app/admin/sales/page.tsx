@@ -147,6 +147,8 @@ export default function SalesPage() {
         return language === 'bg' ? 'Върната' : 'Returned';
       case 'waiting_for_stock':
         return language === 'bg' ? 'Чака стока' : 'Waiting for stock';
+      case 'no_answer':
+        return language === 'bg' ? 'Не вдига' : 'No answer';
       default:
         return status;
     }
