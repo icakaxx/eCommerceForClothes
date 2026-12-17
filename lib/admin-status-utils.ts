@@ -31,7 +31,7 @@ export function getOrderStatusVariant(status: string): BadgeVariant {
     return 'warning';
   }
   if (normalized === 'forwarded') {
-    return 'secondary';
+    return 'info';
   }
   if (normalized === 'pending' || normalized === 'processing' || normalized === 'awaiting') {
     return 'warning';

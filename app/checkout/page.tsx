@@ -65,7 +65,43 @@ export default function CheckoutPage() {
     streetNumber?: string;
     econtOfficeId?: string;
     city?: string;
+    settlement?: string;
   }>({});
+
+  const applyEcontHubCity = (city: { id: number; name: string } | null) => {
+    if (!city) {
+      const manual = formData.manualSettlement;
+      updateFormData({
+        city: manual ? (formData.settlementLabel?.trim() || '') : '',
+        econtHubCityName: '',
+        econtCityId: undefined,
+        econtOfficeId: '',
+        econtOfficeCode: '',
+        econtOfficeName: '',
+      });
+      setValidationErrors((prev) => {
+        const next = { ...prev };
+        delete next.city;
+        delete next.econtOfficeId;
+        return next;
+      });
+      return;
+    }
+    updateFormData({
+      econtCityId: city.id,
+      econtHubCityName: city.name,
+      city: formData.manualSettlement ? formData.settlementLabel ?? '' : city.name,
+      econtOfficeId: '',
+      econtOfficeCode: '',
+      econtOfficeName: '',
+    });
+    setValidationErrors((prev) => {
+      const next = { ...prev };
+      delete next.city;
+      delete next.econtOfficeId;
+      return next;
+    });
+  };
   const hasAutoPopulated = useRef(false);
   const placeOrderButtonRef = useRef<HTMLButtonElement>(null);
   const beginCheckoutTracked = useRef(false);
@@ -322,6 +358,8 @@ export default function CheckoutPage() {
       deliveryType: formData.deliveryType,
       econtCityId: formData.econtCityId,
       econtOfficeCode: formData.econtOfficeCode,
+      manualSettlement: formData.manualSettlement,
+      settlementLabel: formData.settlementLabel,
     });
 
     if (phoneError || emailError) {
@@ -329,6 +367,7 @@ export default function CheckoutPage() {
         telephone: phoneError,
         email: emailError,
         city: econtErrors.city,
+        settlement: econtErrors.settlement,
         econtOfficeId: econtErrors.office,
       });
       setError(t.pleaseFillAllRequiredFields || 'Please fill in all required fields');
@@ -336,13 +375,19 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (econtErrors.city || econtErrors.office) {
+    if (econtErrors.city || econtErrors.office || econtErrors.settlement) {
       setValidationErrors(prev => ({
         ...prev,
         city: econtErrors.city,
+        settlement: econtErrors.settlement,
         econtOfficeId: econtErrors.office,
       }));
-      setError(econtErrors.city || econtErrors.office || t.pleaseFillAllRequiredFields);
+      setError(
+        econtErrors.settlement ||
+          econtErrors.city ||
+          econtErrors.office ||
+          t.pleaseFillAllRequiredFields
+      );
       scrollToCheckoutIssue();
       return;
     }
@@ -386,12 +431,17 @@ export default function CheckoutPage() {
           email: formData.email,
           telephone: formData.telephone,
           country: formData.country,
-          city: formData.city,
+          city: formData.manualSettlement
+            ? (formData.settlementLabel?.trim() || formData.city)
+            : formData.city,
           econtCityId: formData.econtCityId,
         },
         delivery: {
           type: formData.deliveryType,
           notes: formData.notes,
+          manualSettlement: Boolean(formData.manualSettlement),
+          settlementLabel: formData.manualSettlement ? formData.settlementLabel?.trim() : undefined,
+          econtHubCityName: formData.econtHubCityName || formData.city,
           missingEcontOffice: formData.missingEcontOffice,
           econtOfficeId: formData.econtOfficeCode || formData.econtOfficeId,
           econtCityId: formData.econtCityId,
@@ -789,39 +839,38 @@ export default function CheckoutPage() {
                         showCity
                         showOffice={false}
                         cityId={formData.econtCityId}
-                        cityName={formData.city}
+                        cityName={formData.econtHubCityName || formData.city}
                         cityError={validationErrors.city}
-                        onCityChange={(city) => {
-                          if (!city) {
-                            updateFormData({
-                              city: '',
-                              econtCityId: undefined,
-                              econtOfficeId: '',
-                              econtOfficeCode: '',
-                              econtOfficeName: '',
-                            });
-                            setValidationErrors((prev) => {
-                              const next = { ...prev };
-                              delete next.city;
-                              delete next.econtOfficeId;
-                              return next;
-                            });
-                            return;
-                          }
+                        settlementError={validationErrors.settlement}
+                        manualSettlement={Boolean(formData.manualSettlement)}
+                        settlementLabel={formData.settlementLabel ?? ''}
+                        onManualSettlementChange={(checked) => {
                           updateFormData({
-                            city: city.name,
-                            econtCityId: city.id,
-                            econtOfficeId: '',
-                            econtOfficeCode: '',
-                            econtOfficeName: '',
+                            manualSettlement: checked,
+                            settlementLabel: checked ? formData.settlementLabel ?? '' : '',
+                            city: checked
+                              ? formData.settlementLabel ?? ''
+                              : formData.econtHubCityName || formData.city,
                           });
                           setValidationErrors((prev) => {
                             const next = { ...prev };
-                            delete next.city;
-                            delete next.econtOfficeId;
+                            delete next.settlement;
+                            if (!checked) delete next.city;
                             return next;
                           });
                         }}
+                        onSettlementLabelChange={(value) => {
+                          updateFormData({
+                            settlementLabel: value,
+                            city: value,
+                          });
+                          setValidationErrors((prev) => {
+                            const next = { ...prev };
+                            delete next.settlement;
+                            return next;
+                          });
+                        }}
+                        onCityChange={(city) => applyEcontHubCity(city)}
                         onOfficeChange={() => undefined}
                       />
                     </div>
@@ -880,7 +929,8 @@ export default function CheckoutPage() {
                       showCity={false}
                       showOffice
                       cityId={formData.econtCityId}
-                      cityName={formData.city}
+                      cityName={formData.econtHubCityName || formData.city}
+                      manualSettlement={Boolean(formData.manualSettlement)}
                       officeCode={formData.econtOfficeCode}
                       officeName={formData.econtOfficeName}
                       officeError={validationErrors.econtOfficeId}

@@ -40,6 +40,27 @@ describe('checkout selection rules', () => {
     );
   });
 
+  it('requires manual settlement text and Econt hub city', () => {
+    expect(
+      checkoutCityOfficeClientErrors({
+        deliveryType: 'office',
+        manualSettlement: true,
+      })
+    ).toEqual({
+      settlement: 'Моля, въведете вашето град или село.',
+      city: 'Моля, изберете най-близкия град с Еконт.',
+      office: 'Моля, изберете офис на Еконт.',
+    });
+    expect(
+      checkoutCityOfficeClientErrors({
+        deliveryType: 'address',
+        manualSettlement: true,
+        settlementLabel: 'с. Тестово',
+        econtCityId: 1,
+      })
+    ).toEqual({});
+  });
+
   it('requires an office only for office delivery', () => {
     expect(
       checkoutCityOfficeClientErrors({ deliveryType: 'office', econtCityId: 1 }).office

@@ -13,6 +13,11 @@ type Props = {
   officeName?: string;
   cityError?: string;
   officeError?: string;
+  settlementError?: string;
+  manualSettlement?: boolean;
+  onManualSettlementChange?: (checked: boolean) => void;
+  settlementLabel?: string;
+  onSettlementLabelChange?: (value: string) => void;
   onCityChange: (city: { id: number; name: string } | null) => void;
   onOfficeChange: (office: { code: string; name: string } | null) => void;
 };
@@ -39,6 +44,11 @@ export default function EcontLookupFields({
   officeName,
   cityError,
   officeError,
+  settlementError,
+  manualSettlement = false,
+  onManualSettlementChange,
+  settlementLabel = '',
+  onSettlementLabelChange,
   onCityChange,
   onOfficeChange,
 }: Props) {
@@ -164,11 +174,56 @@ export default function EcontLookupFields({
     setOfficeOpen(false);
   };
 
+  const cityFieldLabel = manualSettlement
+    ? 'Най-близъг град с Еконт (за доставка) *'
+    : 'Град *';
+  const cityFieldPlaceholder = manualSettlement
+    ? 'Изберете град с офис/доставка на Еконт'
+    : 'Започнете да пишете и изберете град';
+
   return (
     <div className="space-y-4">
+      {showCity && onManualSettlementChange ? (
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#e8e4dc] bg-[#f9f7f2]/80 px-3 py-2.5 text-sm text-[#1a1a1a]">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={manualSettlement}
+            onChange={(e) => onManualSettlementChange(e.target.checked)}
+          />
+          <span>
+            Не намираш своето град/село в списъка?
+            <span className="mt-0.5 block text-xs font-normal text-[#6b6b6b]">
+              Ще запишем населеното място ръчно и ще използваме най-близкия град на Еконт за доставка.
+            </span>
+          </span>
+        </label>
+      ) : null}
+
+      {showCity && manualSettlement && onSettlementLabelChange ? (
+        <div>
+          <label className="block text-sm font-medium text-[#1a1a1a] mb-2" htmlFor="checkout-settlement-manual">
+            Вашето град или село *
+          </label>
+          <input
+            id="checkout-settlement-manual"
+            type="text"
+            value={settlementLabel}
+            placeholder="Напр. с. Малкия клин"
+            className={`${fieldClass} ${settlementError ? 'border-red-500' : 'border-[#e8e4dc]'}`}
+            onChange={(e) => onSettlementLabelChange(e.target.value)}
+          />
+          {settlementError ? (
+            <p className="text-red-500 text-xs mt-1" data-checkout-field-error>
+              {settlementError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
       {showCity && <div ref={cityBoxRef} className="relative">
         <label className="block text-sm font-medium text-[#1a1a1a] mb-2" htmlFor="checkout-econt-city">
-          Град *
+          {cityFieldLabel}
         </label>
         <input
           id="checkout-econt-city"
@@ -178,7 +233,7 @@ export default function EcontLookupFields({
           aria-autocomplete="list"
           autoComplete="off"
           value={cityQuery}
-          placeholder="Започнете да пишете и изберете град"
+          placeholder={cityFieldPlaceholder}
           className={`${fieldClass} ${cityError ? 'border-red-500' : 'border-[#e8e4dc]'}`}
           onChange={(e) => {
             setCityQuery(e.target.value);
@@ -203,7 +258,10 @@ export default function EcontLookupFields({
           }}
         />
         {cityId && !cityError && (
-          <p className="text-xs text-[#5f6b45] mt-1">Избран град: {cityName}</p>
+          <p className="text-xs text-[#5f6b45] mt-1">
+            {manualSettlement ? 'Econt град: ' : 'Избран град: '}
+            {cityName}
+          </p>
         )}
         {(cityError || cityApiError) && (
           <p className="text-red-500 text-xs mt-1" data-checkout-field-error>
@@ -221,7 +279,12 @@ export default function EcontLookupFields({
               <li className="px-3 py-2 text-sm text-[#6b6b6b]">Въведете поне 2 букви.</li>
             )}
             {!loadingCities && debouncedCity.length >= 2 && cities.length === 0 && (
-              <li className="px-3 py-2 text-sm text-[#6b6b6b]">Няма намерени градове.</li>
+              <li className="px-3 py-2 text-sm text-[#6b6b6b]">
+                Няма намерени градове.
+                {onManualSettlementChange ? (
+                  <span className="mt-1 block">Отметнете „Не намираш своето град/село“, ако е извън списъка.</span>
+                ) : null}
+              </li>
             )}
             {cities.map((city, index) => (
               <li key={city.id} role="option" aria-selected={index === cityIndex}>
@@ -255,7 +318,7 @@ export default function EcontLookupFields({
             autoComplete="off"
             disabled={!cityId}
             value={officeQuery}
-            placeholder={cityId ? 'Търсете и изберете офис' : 'Първо изберете град'}
+            placeholder={cityId ? 'Търсете и изберете офис' : manualSettlement ? 'Първо изберете най-близкия град с Еконт' : 'Първо изберете град'}
             className={`${fieldClass} disabled:bg-[#f4f1ea] ${officeError ? 'border-red-500' : 'border-[#e8e4dc]'}`}
             onChange={(e) => {
               setOfficeQuery(e.target.value);
@@ -282,6 +345,11 @@ export default function EcontLookupFields({
           {officeCode && !officeError && (
             <p className="text-xs text-[#5f6b45] mt-1">
               Избран офис: {officeName} ({officeCode})
+              {manualSettlement ? (
+                <span className="block text-[#6b6b6b]">
+                  Доставката е до този офис; вашето село остава в бележките.
+                </span>
+              ) : null}
             </p>
           )}
           {(officeError || officeApiError) && (

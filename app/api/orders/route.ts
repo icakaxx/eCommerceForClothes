@@ -15,6 +15,7 @@ import { logger } from '@/lib/logger';
 import { apiErrorResponse } from '@/lib/api-error';
 import { trackServerEvent } from '@/lib/vercel-analytics';
 import { validateCheckoutDelivery } from '@/lib/econt/checkout-validation';
+import { formatManualSettlementDeliveryNote } from '@/lib/econt/city-search';
 
 interface OrderData {
   customer: {
@@ -29,6 +30,9 @@ interface OrderData {
   delivery: {
     type: string;
     notes: string;
+    manualSettlement?: boolean;
+    settlementLabel?: string;
+    econtHubCityName?: string;
     missingEcontOffice?: string;
     econtOfficeId?: string;
     econtCityId?: number;
@@ -243,7 +247,15 @@ async function createOrder(orderData: OrderData): Promise<string> {
   const baseNotes = orderData.delivery.notes?.trim();
   const missingOffice = orderData.delivery.missingEcontOffice?.trim();
   const missingOfficeNote = missingOffice ? `НОВ ОФИС ЕКОНТ: ${missingOffice}` : '';
-  const deliveryNotes = [baseNotes, missingOfficeNote].filter(Boolean).join('\n');
+  const manualSettlementNote =
+    orderData.delivery.manualSettlement && orderData.delivery.settlementLabel?.trim()
+      ? formatManualSettlementDeliveryNote({
+          settlementLabel: orderData.delivery.settlementLabel,
+          econtHubCityName:
+            orderData.delivery.econtHubCityName?.trim() || orderData.customer.city || '—',
+        })
+      : '';
+  const deliveryNotes = [baseNotes, manualSettlementNote, missingOfficeNote].filter(Boolean).join('\n');
 
   const officeName = orderData.delivery.econtOfficeName?.trim() || null;
   const officeCode = orderData.delivery.econtOfficeCode?.trim() || orderData.delivery.econtOfficeId?.trim() || null;
@@ -361,8 +373,14 @@ export async function POST(request: NextRequest) {
     if (!deliveryCheck.ok) {
       return NextResponse.json({ success: false, error: deliveryCheck.message }, { status: deliveryCheck.status });
     }
-    orderData.customer.city = deliveryCheck.city.name;
+    const hubName = deliveryCheck.city.name;
     orderData.delivery.econtCityId = deliveryCheck.city.id;
+    orderData.delivery.econtHubCityName = hubName;
+    if (orderData.delivery.manualSettlement && orderData.delivery.settlementLabel?.trim()) {
+      orderData.customer.city = orderData.delivery.settlementLabel.trim();
+    } else {
+      orderData.customer.city = hubName;
+    }
     if (deliveryCheck.office) {
       orderData.delivery.econtOfficeCode = deliveryCheck.office.code;
       orderData.delivery.econtOfficeName = deliveryCheck.office.name;

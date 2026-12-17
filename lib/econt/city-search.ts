@@ -62,13 +62,33 @@ export function filterEcontCities(cities: EcontCity[], query: string, limit = 30
     .slice(0, limit);
 }
 
+export const MANUAL_SETTLEMENT_NOTE_PREFIX = '[Ръчно населено място]';
+
+export function formatManualSettlementDeliveryNote(params: {
+  settlementLabel: string;
+  econtHubCityName: string;
+}): string {
+  const place = params.settlementLabel.trim();
+  const hub = params.econtHubCityName.trim();
+  return `${MANUAL_SETTLEMENT_NOTE_PREFIX} ${place} (Econt: ${hub})`;
+}
+
 export function checkoutCityOfficeClientErrors(input: {
   deliveryType: string;
   econtCityId?: number | null;
   econtOfficeCode?: string | null;
-}): { city?: string; office?: string } {
-  const errors: { city?: string; office?: string } = {};
-  if (!input.econtCityId) {
+  manualSettlement?: boolean;
+  settlementLabel?: string | null;
+}): { city?: string; office?: string; settlement?: string } {
+  const errors: { city?: string; office?: string; settlement?: string } = {};
+  if (input.manualSettlement) {
+    if (!input.settlementLabel?.trim()) {
+      errors.settlement = 'Моля, въведете вашето град или село.';
+    }
+    if (!input.econtCityId) {
+      errors.city = 'Моля, изберете най-близкия град с Еконт.';
+    }
+  } else if (!input.econtCityId) {
     errors.city = 'Моля, изберете град от списъка.';
   }
   if (input.deliveryType === 'office' && !input.econtOfficeCode?.trim()) {

@@ -13,7 +13,12 @@ export interface CheckoutFormData {
   email: string;
   country: string;
   city: string;
+  /** Official Econt hub city name (always from list when econtCityId set). */
+  econtHubCityName?: string;
   econtCityId?: number;
+  /** Customer village not in Econt list — still requires econtCityId hub. */
+  manualSettlement?: boolean;
+  settlementLabel?: string;
   deliveryType: DeliveryType;
   discountCode: string;
   econtOfficeId?: string;
@@ -79,7 +84,10 @@ const defaultFormData: CheckoutFormData = {
   email: '',
   country: 'Bulgaria',
   city: '',
+  econtHubCityName: '',
   econtCityId: undefined,
+  manualSettlement: false,
+  settlementLabel: '',
   deliveryType: 'office',
   discountCode: '',
   econtOfficeId: '',
@@ -203,12 +211,15 @@ export const useCheckoutStore = create<CheckoutState>()(
         const { formData } = get();
         
         // Basic required fields
+        const cityOk = formData.manualSettlement
+          ? Boolean(formData.settlementLabel?.trim() && formData.econtCityId)
+          : Boolean(formData.city?.trim() && formData.econtCityId);
+
         const basicFieldsValid = !!(
           formData.firstName.trim() &&
           formData.lastName.trim() &&
           formData.telephone.trim() &&
-          formData.city &&
-          formData.econtCityId &&
+          cityOk &&
           formData.deliveryType
         );
         

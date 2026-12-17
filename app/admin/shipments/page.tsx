@@ -24,6 +24,7 @@ import { orderItemSizeLabel, productTypeNameFromOrderItem } from '@/lib/econt/sh
 import { sortSizeValues } from '@/lib/variant-stock';
 import OrdersForDayPanel from '../components/econt/OrdersForDayPanel';
 import ClickToCallPhone from '../components/econt/ClickToCallPhone';
+import { MANUAL_SETTLEMENT_NOTE_PREFIX } from '@/lib/econt/city-search';
 
 type Tab = 'labels' | 'products' | 'dayOrders' | 'senders';
 
@@ -867,6 +868,11 @@ export default function AdminShipmentsPage() {
                       {open && (
                         <div className="border-t p-4 text-sm space-y-2">
                           <div><strong>Статус поръчка:</strong> {order.status}</div>
+                          {String(order.deliverynotes ?? '').includes(MANUAL_SETTLEMENT_NOTE_PREFIX) ? (
+                            <div className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-950">
+                              Ръчно въведено населено място — при товарителница проверете Econt града в бележките.
+                            </div>
+                          ) : null}
                           <div className="whitespace-pre-wrap">
                             <strong>Бележки:</strong>{' '}
                             {(order.deliverynotes ?? '').trim() ? (
