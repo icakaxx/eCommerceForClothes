@@ -13,6 +13,7 @@ export const TRACKING_ORDER_STATUSES = [
   'returned',
   'waiting_for_stock',
   'no_answer',
+  'forwarded',
 ] as const;
 
 export type TrackingOrderStatus = (typeof TRACKING_ORDER_STATUSES)[number];

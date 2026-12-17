@@ -811,7 +811,7 @@ export default function AdminShipmentsPage() {
                         <span>{order.deliverytype}</span>
                         <span>{formatEur(codAmount)} COD</span>
                         <select
-                          className={`max-w-[10.5rem] shrink-0 rounded-lg border px-2 py-1.5 text-xs font-medium ${callStatusFieldClass}`}
+                          className={`max-w-[12rem] shrink-0 rounded-lg border px-2 py-1.5 text-xs font-medium ${callStatusFieldClass}`}
                           value={callStatusValue}
                           disabled={Boolean(statusSaving[id])}
                           title="Статус при обаждане за потвърждение"

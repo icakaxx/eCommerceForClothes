@@ -21,6 +21,12 @@ export const SHIPMENT_CALL_STATUS_OPTIONS = [
     fieldClass: 'border-amber-300 bg-amber-50 text-amber-950',
   },
   {
+    value: 'forwarded',
+    labelBg: 'Препратена',
+    rowClass: 'border-violet-200/90 bg-violet-50/45',
+    fieldClass: 'border-violet-300 bg-violet-50 text-violet-900',
+  },
+  {
     value: 'cancelled',
     labelBg: 'Отказана',
     rowClass: 'border-red-200/90 bg-red-50/50',
