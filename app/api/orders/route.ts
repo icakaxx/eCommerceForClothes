@@ -251,8 +251,7 @@ async function createOrder(orderData: OrderData): Promise<string> {
     orderData.delivery.manualSettlement && orderData.delivery.settlementLabel?.trim()
       ? formatManualSettlementDeliveryNote({
           settlementLabel: orderData.delivery.settlementLabel,
-          econtHubCityName:
-            orderData.delivery.econtHubCityName?.trim() || orderData.customer.city || '—',
+          econtHubCityName: orderData.delivery.econtHubCityName?.trim() || null,
         })
       : '';
   const deliveryNotes = [baseNotes, manualSettlementNote, missingOfficeNote].filter(Boolean).join('\n');
@@ -369,21 +368,29 @@ export async function POST(request: NextRequest) {
       deliveryType: orderData.delivery.type,
       econtCityId: orderData.delivery.econtCityId ?? orderData.customer.econtCityId,
       econtOfficeCode: orderData.delivery.econtOfficeCode || orderData.delivery.econtOfficeId,
+      manualSettlement: orderData.delivery.manualSettlement,
+      settlementLabel: orderData.delivery.settlementLabel,
     });
     if (!deliveryCheck.ok) {
       return NextResponse.json({ success: false, error: deliveryCheck.message }, { status: deliveryCheck.status });
     }
-    const hubName = deliveryCheck.city.name;
-    orderData.delivery.econtCityId = deliveryCheck.city.id;
-    orderData.delivery.econtHubCityName = hubName;
-    if (orderData.delivery.manualSettlement && orderData.delivery.settlementLabel?.trim()) {
-      orderData.customer.city = orderData.delivery.settlementLabel.trim();
+    if (deliveryCheck.mode === 'manual') {
+      const label = orderData.delivery.settlementLabel!.trim();
+      orderData.customer.city = label;
+      orderData.delivery.econtCityId = undefined;
+      orderData.delivery.econtHubCityName = undefined;
+      orderData.delivery.econtOfficeCode = undefined;
+      orderData.delivery.econtOfficeName = undefined;
+      orderData.delivery.econtOfficeId = undefined;
     } else {
+      const hubName = deliveryCheck.city.name;
+      orderData.delivery.econtCityId = deliveryCheck.city.id;
+      orderData.delivery.econtHubCityName = hubName;
       orderData.customer.city = hubName;
-    }
-    if (deliveryCheck.office) {
-      orderData.delivery.econtOfficeCode = deliveryCheck.office.code;
-      orderData.delivery.econtOfficeName = deliveryCheck.office.name;
+      if (deliveryCheck.office) {
+        orderData.delivery.econtOfficeCode = deliveryCheck.office.code;
+        orderData.delivery.econtOfficeName = deliveryCheck.office.name;
+      }
     }
 
     // Validate stock availability before creating order

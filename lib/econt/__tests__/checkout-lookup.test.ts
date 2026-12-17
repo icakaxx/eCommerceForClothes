@@ -40,7 +40,7 @@ describe('checkout selection rules', () => {
     );
   });
 
-  it('requires manual settlement text and Econt hub city', () => {
+  it('requires only manual settlement text when Econt list does not apply', () => {
     expect(
       checkoutCityOfficeClientErrors({
         deliveryType: 'office',
@@ -48,15 +48,12 @@ describe('checkout selection rules', () => {
       })
     ).toEqual({
       settlement: 'Моля, въведете вашето град или село.',
-      city: 'Моля, изберете най-близкия град с Еконт.',
-      office: 'Моля, изберете офис на Еконт.',
     });
     expect(
       checkoutCityOfficeClientErrors({
-        deliveryType: 'address',
+        deliveryType: 'office',
         manualSettlement: true,
         settlementLabel: 'с. Тестово',
-        econtCityId: 1,
       })
     ).toEqual({});
   });

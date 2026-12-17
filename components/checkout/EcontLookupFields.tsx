@@ -174,12 +174,8 @@ export default function EcontLookupFields({
     setOfficeOpen(false);
   };
 
-  const cityFieldLabel = manualSettlement
-    ? 'Най-близъг град с Еконт (за доставка) *'
-    : 'Град *';
-  const cityFieldPlaceholder = manualSettlement
-    ? 'Изберете град с офис/доставка на Еконт'
-    : 'Започнете да пишете и изберете град';
+  const cityFieldLabel = 'Град *';
+  const cityFieldPlaceholder = 'Започнете да пишете и изберете град';
 
   return (
     <div className="space-y-4">
@@ -194,7 +190,8 @@ export default function EcontLookupFields({
           <span>
             Не намираш своето град/село в списъка?
             <span className="mt-0.5 block text-xs font-normal text-[#6b6b6b]">
-              Ще запишем населеното място ръчно и ще използваме най-близкия град на Еконт за доставка.
+              Въведете населеното място по името, както го знаете. Ще се свържем с вас за начин на
+              доставка — не е нужно да избирате град или офис на Еконт.
             </span>
           </span>
         </label>
@@ -218,10 +215,13 @@ export default function EcontLookupFields({
               {settlementError}
             </p>
           ) : null}
+          <p className="mt-2 text-xs text-[#6b6b6b]">
+            Поръчката се приема; детайлите за доставка уточняваме по телефон.
+          </p>
         </div>
       ) : null}
 
-      {showCity && <div ref={cityBoxRef} className="relative">
+      {showCity && !manualSettlement && <div ref={cityBoxRef} className="relative">
         <label className="block text-sm font-medium text-[#1a1a1a] mb-2" htmlFor="checkout-econt-city">
           {cityFieldLabel}
         </label>
@@ -258,10 +258,7 @@ export default function EcontLookupFields({
           }}
         />
         {cityId && !cityError && (
-          <p className="text-xs text-[#5f6b45] mt-1">
-            {manualSettlement ? 'Econt град: ' : 'Избран град: '}
-            {cityName}
-          </p>
+          <p className="text-xs text-[#5f6b45] mt-1">Избран град: {cityName}</p>
         )}
         {(cityError || cityApiError) && (
           <p className="text-red-500 text-xs mt-1" data-checkout-field-error>
@@ -304,7 +301,7 @@ export default function EcontLookupFields({
         )}
       </div>}
 
-      {isOfficeDelivery && (
+      {isOfficeDelivery && !manualSettlement && (
         <div ref={officeBoxRef} className="relative">
           <label className="block text-sm font-medium text-[#1a1a1a] mb-2" htmlFor="checkout-econt-office">
             Офис на Еконт *
@@ -318,7 +315,7 @@ export default function EcontLookupFields({
             autoComplete="off"
             disabled={!cityId}
             value={officeQuery}
-            placeholder={cityId ? 'Търсете и изберете офис' : manualSettlement ? 'Първо изберете най-близкия град с Еконт' : 'Първо изберете град'}
+            placeholder={cityId ? 'Търсете и изберете офис' : 'Първо изберете град'}
             className={`${fieldClass} disabled:bg-[#f4f1ea] ${officeError ? 'border-red-500' : 'border-[#e8e4dc]'}`}
             onChange={(e) => {
               setOfficeQuery(e.target.value);
@@ -345,11 +342,6 @@ export default function EcontLookupFields({
           {officeCode && !officeError && (
             <p className="text-xs text-[#5f6b45] mt-1">
               Избран офис: {officeName} ({officeCode})
-              {manualSettlement ? (
-                <span className="block text-[#6b6b6b]">
-                  Доставката е до този офис; вашето село остава в бележките.
-                </span>
-              ) : null}
             </p>
           )}
           {(officeError || officeApiError) && (

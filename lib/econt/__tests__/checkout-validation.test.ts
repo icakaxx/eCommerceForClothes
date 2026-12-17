@@ -39,7 +39,7 @@ describe('server checkout delivery validation', () => {
       deliveryType: 'address',
       econtCityId: 47,
     });
-    expect(result).toEqual({ ok: true, city: sofia, office: null });
+    expect(result).toEqual({ ok: true, mode: 'econt', city: sofia, office: null });
     expect(fetchEcontOffices).not.toHaveBeenCalled();
   });
 
@@ -79,7 +79,17 @@ describe('server checkout delivery validation', () => {
       econtCityId: 47,
       econtOfficeCode: '1111',
     });
-    expect(result).toEqual({ ok: true, city: sofia, office });
+    expect(result).toEqual({ ok: true, mode: 'econt', city: sofia, office });
+  });
+
+  it('accepts manual settlement without Econt city or office', async () => {
+    const result = await validateCheckoutDelivery({
+      deliveryType: 'office',
+      manualSettlement: true,
+      settlementLabel: 'с. Примерово',
+    });
+    expect(result).toEqual({ ok: true, mode: 'manual' });
+    expect(findCityById).not.toHaveBeenCalled();
   });
 
   it('returns the Bulgarian unavailable message when Econt fails', async () => {

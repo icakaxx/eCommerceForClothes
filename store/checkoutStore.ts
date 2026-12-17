@@ -212,7 +212,7 @@ export const useCheckoutStore = create<CheckoutState>()(
         
         // Basic required fields
         const cityOk = formData.manualSettlement
-          ? Boolean(formData.settlementLabel?.trim() && formData.econtCityId)
+          ? Boolean(formData.settlementLabel?.trim())
           : Boolean(formData.city?.trim() && formData.econtCityId);
 
         const basicFieldsValid = !!(
@@ -229,6 +229,7 @@ export const useCheckoutStore = create<CheckoutState>()(
         
         // Validate delivery-specific fields
         if (formData.deliveryType === 'office') {
+          if (formData.manualSettlement) return true;
           return !!formData.econtOfficeCode && formData.econtOfficeCode.trim() !== '';
         }
         

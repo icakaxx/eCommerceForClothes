@@ -851,6 +851,11 @@ export default function CheckoutPage() {
                             city: checked
                               ? formData.settlementLabel ?? ''
                               : formData.econtHubCityName || formData.city,
+                            econtCityId: checked ? undefined : formData.econtCityId,
+                            econtHubCityName: checked ? '' : formData.econtHubCityName,
+                            econtOfficeId: checked ? '' : formData.econtOfficeId,
+                            econtOfficeCode: checked ? '' : formData.econtOfficeCode,
+                            econtOfficeName: checked ? '' : formData.econtOfficeName,
                           });
                           setValidationErrors((prev) => {
                             const next = { ...prev };
@@ -923,7 +928,14 @@ export default function CheckoutPage() {
                     </div>
                   </div>
 
-                  {formData.deliveryType === 'office' && (
+                  {formData.manualSettlement && formData.deliveryType === 'office' ? (
+                    <p className="rounded-xl border border-[#e8e4dc] bg-[#f9f7f2] px-4 py-3 text-sm text-[#6b6b6b]">
+                      За вашето населено място ще уточним доставка по телефон (офис на Еконт не се
+                      избира на тази стъпка).
+                    </p>
+                  ) : null}
+
+                  {formData.deliveryType === 'office' && !formData.manualSettlement && (
                     <EcontLookupFields
                       deliveryType={formData.deliveryType}
                       showCity={false}

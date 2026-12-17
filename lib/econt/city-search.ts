@@ -66,11 +66,14 @@ export const MANUAL_SETTLEMENT_NOTE_PREFIX = '[Ръчно населено мя�
 
 export function formatManualSettlementDeliveryNote(params: {
   settlementLabel: string;
-  econtHubCityName: string;
+  econtHubCityName?: string | null;
 }): string {
   const place = params.settlementLabel.trim();
-  const hub = params.econtHubCityName.trim();
-  return `${MANUAL_SETTLEMENT_NOTE_PREFIX} ${place} (Econt: ${hub})`;
+  const hub = params.econtHubCityName?.trim();
+  if (hub) {
+    return `${MANUAL_SETTLEMENT_NOTE_PREFIX} ${place} (Econt: ${hub})`;
+  }
+  return `${MANUAL_SETTLEMENT_NOTE_PREFIX} ${place} (няма в номенклатурата на Еконт — уточняване на доставка)`;
 }
 
 export function checkoutCityOfficeClientErrors(input: {
@@ -85,10 +88,9 @@ export function checkoutCityOfficeClientErrors(input: {
     if (!input.settlementLabel?.trim()) {
       errors.settlement = 'Моля, въведете вашето град или село.';
     }
-    if (!input.econtCityId) {
-      errors.city = 'Моля, изберете най-близкия град с Еконт.';
-    }
-  } else if (!input.econtCityId) {
+    return errors;
+  }
+  if (!input.econtCityId) {
     errors.city = 'Моля, изберете град от списъка.';
   }
   if (input.deliveryType === 'office' && !input.econtOfficeCode?.trim()) {
