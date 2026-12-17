@@ -6,20 +6,35 @@ import { adminAuthHeaders } from '@/lib/admin-auth-headers';
 import { formatEur } from '@/lib/econt/money';
 import { sizeBarColor, type OrdersForDayReport } from '@/lib/admin/orders-for-day';
 
+type DateFilterMode = 'last24h' | 'range';
+
+function sofiaTodayKey(): string {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Sofia' });
+}
+
 export default function OrdersForDayPanel() {
   const [loading, setLoading] = useState(true);
   const [report, setReport] = useState<OrdersForDayReport | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [dayKey, setDayKey] = useState(() =>
-    new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Sofia' })
-  );
+  const [filterMode, setFilterMode] = useState<DateFilterMode>('last24h');
+  const [startDate, setStartDate] = useState(sofiaTodayKey);
+  const [endDate, setEndDate] = useState(sofiaTodayKey);
+
+  const queryString = useMemo(() => {
+    if (filterMode === 'last24h') return '?range=last24h';
+    return `?start=${encodeURIComponent(startDate)}&end=${encodeURIComponent(endDate)}`;
+  }, [filterMode, startDate, endDate]);
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
-      const params = dayKey ? `?day=${encodeURIComponent(dayKey)}` : '';
-      const res = await fetch(`/api/admin/econt/orders-for-day${params}`, {
+      if (filterMode === 'range' && startDate > endDate) {
+        setError('Началната дата не може да е след крайната.');
+        setReport(null);
+        return;
+      }
+      const res = await fetch(`/api/admin/econt/orders-for-day${queryString}`, {
         headers: await adminAuthHeaders(),
       });
       const data = await res.json();
@@ -35,7 +50,7 @@ export default function OrdersForDayPanel() {
     } finally {
       setLoading(false);
     }
-  }, [dayKey]);
+  }, [filterMode, queryString, startDate, endDate]);
 
   useEffect(() => {
     void load();
@@ -50,8 +65,46 @@ export default function OrdersForDayPanel() {
     [report]
   );
 
-  const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Sofia' });
-  const isToday = dayKey === todayKey;
+  const timelineTitle =
+    report?.timelineKind === 'daily'
+      ? 'Поръчки по ден'
+      : report?.rangeMode === 'last24h'
+        ? 'Поръчки за последните 24 часа'
+        : 'Поръчки по час';
+
+  const timelineSubtitle =
+    report?.timelineKind === 'daily'
+      ? 'Бройки артикули по календарен ден (София)'
+      : report?.rangeMode === 'last24h'
+        ? '24 часови интервали назад от сега'
+        : 'Бройки артикули по час (София)';
+
+  const headerHint =
+    report?.rangeMode === 'last24h'
+      ? 'Поръчки за последните 24 часа — артикули и размери за подготовка.'
+      : report?.rangeMode === 'multiDay'
+        ? 'Поръчки за избрания период.'
+        : 'Поръчки за избрания ден (София).';
+
+  const emptyMessage =
+    report?.rangeMode === 'last24h'
+      ? 'Няма поръчки за последните 24 часа'
+      : 'Няма поръчки за избрания период';
+
+  const chartAxisLabels = useMemo(() => {
+    const buckets = report?.hourly ?? [];
+    if (!buckets.length) return null;
+    if (report?.timelineKind === 'daily') {
+      const first = buckets[0]?.label ?? '';
+      const last = buckets[buckets.length - 1]?.label ?? '';
+      const mid = buckets[Math.floor(buckets.length / 2)]?.label ?? '';
+      return { left: first, mid, right: last };
+    }
+    if (report?.rangeMode === 'last24h') {
+      return { left: buckets[0]?.label ?? '', mid: '', right: buckets[buckets.length - 1]?.label ?? '' };
+    }
+    return { left: '00:00', mid: '12:00', right: '23:00' };
+  }, [report]);
 
   return (
     <div className="space-y-6">
@@ -66,31 +119,47 @@ export default function OrdersForDayPanel() {
             <h2 className="mt-1 font-serif text-2xl capitalize leading-tight sm:text-3xl">
               {report?.dayLabel ?? '—'}
             </h2>
-            <p className="mt-2 text-sm text-white/70">
-              {isToday
-                ? 'Поръчки от днес (София) — артикули и размери за подготовка.'
-                : 'Преглед за избраната дата.'}
-            </p>
+            <p className="mt-2 text-sm text-white/70">{headerHint}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 rounded-xl bg-white/10 px-3 py-2 text-sm backdrop-blur">
-              <CalendarDays className="h-4 w-4 text-amber-200" aria-hidden />
-              <input
-                type="date"
-                value={dayKey}
-                onChange={(e) => setDayKey(e.target.value)}
-                className="bg-transparent text-white outline-none [color-scheme:dark]"
-              />
-            </label>
-            {!isToday ? (
-              <button
-                type="button"
-                className="rounded-xl border border-white/20 px-3 py-2 text-sm hover:bg-white/10"
-                onClick={() => setDayKey(todayKey)}
-              >
-                Днес
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className={`rounded-xl px-3 py-2 text-sm font-medium transition ${
+                filterMode === 'last24h'
+                  ? 'bg-amber-400 text-slate-900'
+                  : 'border border-white/20 hover:bg-white/10'
+              }`}
+              onClick={() => setFilterMode('last24h')}
+            >
+              Последните 24ч
+            </button>
+            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white/10 px-3 py-2 text-sm backdrop-blur">
+              <CalendarDays className="h-4 w-4 shrink-0 text-amber-200" aria-hidden />
+              <label className="flex items-center gap-1.5">
+                <span className="text-white/70">От</span>
+                <input
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => {
+                    setFilterMode('range');
+                    setStartDate(e.target.value);
+                  }}
+                  className="bg-transparent text-white outline-none [color-scheme:dark]"
+                />
+              </label>
+              <label className="flex items-center gap-1.5">
+                <span className="text-white/70">До</span>
+                <input
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => {
+                    setFilterMode('range');
+                    setEndDate(e.target.value);
+                  }}
+                  className="bg-transparent text-white outline-none [color-scheme:dark]"
+                />
+              </label>
+            </div>
             <button
               type="button"
               className="inline-flex items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm font-medium text-slate-900 hover:bg-amber-50"
@@ -143,42 +212,58 @@ export default function OrdersForDayPanel() {
           {report.orderCount === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-6 py-16 text-center">
               <Package className="mx-auto h-10 w-10 text-slate-400" />
-              <p className="mt-3 text-sm font-medium text-slate-700">Няма поръчки за този ден</p>
-              <p className="mt-1 text-sm text-slate-500">Опитайте друга дата или проверете по-късно.</p>
+              <p className="mt-3 text-sm font-medium text-slate-700">{emptyMessage}</p>
+              <p className="mt-1 text-sm text-slate-500">
+                Променете периода или проверете по-късно.
+              </p>
             </div>
           ) : (
             <>
               <div className="grid gap-6 lg:grid-cols-5">
                 <div className="rounded-2xl border bg-white p-5 shadow-sm lg:col-span-2">
-                  <h3 className="text-sm font-semibold text-slate-800">Поръчки по час</h3>
-                  <p className="mt-0.5 text-xs text-slate-500">Бройки артикули по час (София)</p>
-                  <div className="mt-4 flex h-40 items-end gap-0.5">
-                    {report.hourly.map((bucket) => {
-                      const height = Math.round((bucket.units / maxHourlyUnits) * 100);
-                      const hasData = bucket.units > 0 || bucket.orders > 0;
-                      return (
-                        <div
-                          key={bucket.hour}
-                          className="group flex flex-1 flex-col items-center justify-end"
-                          title={`${bucket.label}: ${bucket.orders} поръчки, ${bucket.units} бр.`}
-                        >
+                  <h3 className="text-sm font-semibold text-slate-800">{timelineTitle}</h3>
+                  <p className="mt-0.5 text-xs text-slate-500">{timelineSubtitle}</p>
+                  <div
+                    className={`mt-4 flex h-40 items-end gap-0.5 ${
+                      report.timelineKind === 'daily' && report.hourly.length > 14
+                        ? 'overflow-x-auto pb-1'
+                        : ''
+                    }`}
+                  >
+                    <div className="flex min-w-0 flex-1 items-end gap-0.5">
+                      {report.hourly.map((bucket) => {
+                        const height = Math.round((bucket.units / maxHourlyUnits) * 100);
+                        const hasData = bucket.units > 0 || bucket.orders > 0;
+                        return (
                           <div
-                            className={`w-full max-w-[10px] rounded-t transition-all ${
-                              hasData
-                                ? 'bg-gradient-to-t from-amber-600 to-amber-300'
-                                : 'bg-slate-100'
-                            }`}
-                            style={{ height: `${Math.max(hasData ? 8 : 2, height)}%` }}
-                          />
-                        </div>
-                      );
-                    })}
+                            key={bucket.key}
+                            className="group flex min-w-[6px] flex-1 flex-col items-center justify-end"
+                            title={`${bucket.label}: ${bucket.orders} поръчки, ${bucket.units} бр.`}
+                          >
+                            <div
+                              className={`w-full max-w-[10px] rounded-t transition-all ${
+                                hasData
+                                  ? 'bg-gradient-to-t from-amber-600 to-amber-300'
+                                  : 'bg-slate-100'
+                              }`}
+                              style={{ height: `${Math.max(hasData ? 8 : 2, height)}%` }}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="mt-2 flex justify-between text-[10px] text-slate-400">
-                    <span>00:00</span>
-                    <span>12:00</span>
-                    <span>23:00</span>
-                  </div>
+                  {chartAxisLabels ? (
+                    <div className="mt-2 flex justify-between text-[10px] text-slate-400">
+                      <span className="max-w-[30%] truncate">{chartAxisLabels.left}</span>
+                      {chartAxisLabels.mid ? (
+                        <span className="max-w-[30%] truncate">{chartAxisLabels.mid}</span>
+                      ) : (
+                        <span />
+                      )}
+                      <span className="max-w-[30%] truncate text-right">{chartAxisLabels.right}</span>
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="rounded-2xl border bg-white p-5 shadow-sm lg:col-span-3">

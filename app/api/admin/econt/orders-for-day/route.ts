@@ -5,7 +5,7 @@ import { withAdminAuth, structuredAdminErrorResponse } from '@/lib/admin-api-aut
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { enrichOrdersWithVariantDetails } from '@/lib/enrich-order-item-variants';
 import { buildOrdersForDayReport } from '@/lib/admin/orders-for-day';
-import { sofiaDayBounds } from '@/lib/sofia-day-bounds';
+import { resolveOrdersReportWindow } from '@/lib/sofia-day-bounds';
 
 const ORDER_ITEM_SELECT =
   'orderid, quantity, price, productid, productvariantid, selected_size, products(name), product_variants(product_variant_property_values(value, properties(name)))';
@@ -29,26 +29,39 @@ export async function GET(request: NextRequest) {
   return withAdminAuth(request, async () => {
     try {
       const sp = request.nextUrl.searchParams;
-      const dayParam = sp.get('day');
-      const reference = dayParam ? new Date(`${dayParam}T12:00:00`) : new Date();
-      if (dayParam && Number.isNaN(reference.getTime())) {
+      let window;
+      try {
+        window = resolveOrdersReportWindow({
+          range: sp.get('range'),
+          start: sp.get('start'),
+          end: sp.get('end'),
+          day: sp.get('day'),
+        });
+      } catch (err) {
+        const code = err instanceof Error ? err.message : 'INVALID_RANGE';
+        const message =
+          code === 'INVALID_RANGE_ORDER'
+            ? 'Началната дата не може да е след крайната.'
+            : 'Очаква се формат YYYY-MM-DD за начало и край, или range=last24h.';
         return structuredAdminErrorResponse({
           code: 'VALIDATION_FAILED',
-          title: 'Невалидна дата',
-          message: 'Очаква се формат YYYY-MM-DD.',
+          title: 'Невалиден период',
+          message,
           retryable: false,
           status: 400,
         });
       }
 
-      const { from, to, dayKey, labelBg } = sofiaDayBounds(reference);
-
-      const { data: orders, error: ordersError } = await supabaseAdmin
+      const { from, to } = window;
+      let ordersQuery = supabaseAdmin
         .from('orders')
         .select('orderid, createdat, total, status')
         .gte('createdat', from)
-        .lt('createdat', to)
         .order('createdat', { ascending: true });
+
+      ordersQuery = window.inclusiveEnd ? ordersQuery.lte('createdat', to) : ordersQuery.lt('createdat', to);
+
+      const { data: orders, error: ordersError } = await ordersQuery;
 
       if (ordersError) {
         return structuredAdminErrorResponse({
@@ -99,15 +112,22 @@ export async function GET(request: NextRequest) {
       }
 
       const report = buildOrdersForDayReport({
-        dayLabel: labelBg,
-        dayKey,
+        dayLabel: window.labelBg,
+        dayKey: window.rangeKey,
+        window,
         orders: orderList,
         items: items as Parameters<typeof buildOrdersForDayReport>[0]['items'],
       });
 
       return NextResponse.json({
         success: true,
-        window: { from, to, timeZone: 'Europe/Sofia' },
+        window: {
+          from,
+          to,
+          inclusiveEnd: window.inclusiveEnd,
+          mode: window.mode,
+          timeZone: window.timeZone,
+        },
         report,
       });
     } catch (err) {

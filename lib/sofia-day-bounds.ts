@@ -57,3 +57,117 @@ export function sofiaHourFromIso(iso: string): number {
     10
   );
 }
+
+export function formatYmdSofia(date: Date): string {
+  return formatYmdInZone(date, SOFIA);
+}
+
+function formatRangeLabelBg(startYmd: string, endYmd: string): string {
+  const fmt = (ymd: string) => {
+    const [y, m, d] = ymd.split('-').map((x) => parseInt(x, 10));
+    const ref = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+    return ref.toLocaleDateString('bg-BG', {
+      timeZone: SOFIA,
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  };
+  if (startYmd === endYmd) {
+    const [y, m, d] = startYmd.split('-').map((x) => parseInt(x, 10));
+    const ref = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+    return ref.toLocaleDateString('bg-BG', {
+      timeZone: SOFIA,
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+  }
+  return `${fmt(startYmd)} – ${fmt(endYmd)}`;
+}
+
+export type OrdersReportWindowMode = 'last24h' | 'singleDay' | 'multiDay';
+
+export type OrdersReportWindow = {
+  from: string;
+  to: string;
+  /** Use with `.gte(from)` and `.lt(to)` for calendar ranges; `.lte(to)` when `inclusiveEnd` is true. */
+  inclusiveEnd: boolean;
+  labelBg: string;
+  rangeKey: string;
+  mode: OrdersReportWindowMode;
+  startDate: string | null;
+  endDate: string | null;
+  timeZone: string;
+};
+
+export function resolveOrdersReportWindow(params: {
+  range?: string | null;
+  start?: string | null;
+  end?: string | null;
+  day?: string | null;
+  now?: Date;
+}): OrdersReportWindow {
+  const now = params.now ?? new Date();
+  const ymdRe = /^\d{4}-\d{2}-\d{2}$/;
+
+  const start = params.start?.trim();
+  const end = params.end?.trim();
+
+  if (start || end) {
+    if (!start || !end || !ymdRe.test(start) || !ymdRe.test(end)) {
+      throw new Error('INVALID_RANGE');
+    }
+    if (start > end) throw new Error('INVALID_RANGE_ORDER');
+
+    const fromDate = startOfCalendarDayInZone(start, SOFIA);
+    const toDate = startOfCalendarDayInZone(addCalendarDays(end, 1), SOFIA);
+    const mode: OrdersReportWindowMode = start === end ? 'singleDay' : 'multiDay';
+
+    return {
+      from: fromDate.toISOString(),
+      to: toDate.toISOString(),
+      inclusiveEnd: false,
+      labelBg: formatRangeLabelBg(start, end),
+      rangeKey: `${start}_${end}`,
+      mode,
+      startDate: start,
+      endDate: end,
+      timeZone: SOFIA,
+    };
+  }
+
+  if (params.day && ymdRe.test(params.day)) {
+    const bounds = sofiaDayBounds(new Date(`${params.day}T12:00:00Z`));
+    return {
+      from: bounds.from,
+      to: bounds.to,
+      inclusiveEnd: false,
+      labelBg: bounds.labelBg,
+      rangeKey: bounds.dayKey,
+      mode: 'singleDay',
+      startDate: bounds.dayKey,
+      endDate: bounds.dayKey,
+      timeZone: SOFIA,
+    };
+  }
+
+  if (params.range === 'last24h' || !params.range) {
+    const toDate = now;
+    const fromDate = new Date(now.getTime() - 24 * 3600_000);
+    return {
+      from: fromDate.toISOString(),
+      to: toDate.toISOString(),
+      inclusiveEnd: true,
+      labelBg: 'Последните 24 часа',
+      rangeKey: 'last24h',
+      mode: 'last24h',
+      startDate: formatYmdSofia(fromDate),
+      endDate: formatYmdSofia(toDate),
+      timeZone: SOFIA,
+    };
+  }
+
+  throw new Error('INVALID_RANGE');
+}

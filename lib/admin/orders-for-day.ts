@@ -1,6 +1,11 @@
 import { orderItemProductName } from '@/lib/order-item-display';
 import { orderItemSizeLabel } from '@/lib/econt/shipment-product-filter';
-import { sofiaHourFromIso } from '@/lib/sofia-day-bounds';
+import {
+  formatYmdSofia,
+  sofiaHourFromIso,
+  type OrdersReportWindow,
+  type OrdersReportWindowMode,
+} from '@/lib/sofia-day-bounds';
 import { sortSizeValues } from '@/lib/variant-stock';
 
 export type OrdersForDayLineInput = {
@@ -34,6 +39,7 @@ export type OrdersForDayProductBar = {
 };
 
 export type OrdersForDayHourBucket = {
+  key: string;
   hour: number;
   label: string;
   orders: number;
@@ -43,6 +49,10 @@ export type OrdersForDayHourBucket = {
 export type OrdersForDayReport = {
   dayLabel: string;
   dayKey: string;
+  rangeMode: OrdersReportWindowMode;
+  rangeStart: string | null;
+  rangeEnd: string | null;
+  timelineKind: 'hourly' | 'daily';
   orderCount: number;
   totalUnits: number;
   totalRevenue: number;
@@ -51,6 +61,66 @@ export type OrdersForDayReport = {
   productBars: OrdersForDayProductBar[];
   tableRows: OrdersForDayTableRow[];
 };
+
+function listCalendarDaysInclusive(startYmd: string, endYmd: string): string[] {
+  const out: string[] = [];
+  let cursor = startYmd;
+  while (cursor <= endYmd) {
+    out.push(cursor);
+    const [y, m, d] = cursor.split('-').map((x) => parseInt(x, 10));
+    cursor = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+  }
+  return out;
+}
+
+function buildTimelineDefinitions(
+  window: OrdersReportWindow
+): Array<{ key: string; hour: number; label: string; match: (createdIso: string) => boolean }> {
+  const fromMs = Date.parse(window.from);
+  const toMs = Date.parse(window.to);
+
+  if (window.mode === 'multiDay' && window.startDate && window.endDate) {
+    return listCalendarDaysInclusive(window.startDate, window.endDate).map((ymd, index) => ({
+      key: ymd,
+      hour: index,
+      label: ymd.slice(5).replace('-', '/'),
+      match: (createdIso: string) => formatYmdSofia(new Date(createdIso)) === ymd,
+    }));
+  }
+
+  if (window.mode === 'last24h') {
+    const slotMs = (toMs - fromMs) / 24;
+    return Array.from({ length: 24 }, (_, index) => {
+      const slotStart = fromMs + index * slotMs;
+      const slotEnd = slotStart + slotMs;
+      const labelDate = new Date(slotStart + slotMs / 2);
+      const label = labelDate.toLocaleString('bg-BG', {
+        timeZone: 'Europe/Sofia',
+        day: '2-digit',
+        month: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+      return {
+        key: `slot-${index}`,
+        hour: index,
+        label,
+        match: (createdIso: string) => {
+          const t = Date.parse(createdIso);
+          return t >= slotStart && (index === 23 ? t <= slotEnd : t < slotEnd);
+        },
+      };
+    });
+  }
+
+  return Array.from({ length: 24 }, (_, hour) => ({
+    key: `h-${hour}`,
+    hour,
+    label: `${String(hour).padStart(2, '0')}:00`,
+    match: (createdIso: string) => sofiaHourFromIso(createdIso) === hour,
+  }));
+}
 
 const SIZE_PALETTE = ['#0f172a', '#334155', '#475569', '#64748b', '#94a3b8', '#cbd5e1'];
 
@@ -61,9 +131,18 @@ export function sizeBarColor(index: number): string {
 export function buildOrdersForDayReport(params: {
   dayLabel: string;
   dayKey: string;
+  window: OrdersReportWindow;
   orders: OrdersForDayOrderInput[];
   items: OrdersForDayLineInput[];
 }): OrdersForDayReport {
+  const timelineDefs = buildTimelineDefinitions(params.window);
+  const orderIdToBucketKey = new Map<string, string>();
+
+  for (const order of params.orders) {
+    const created = order.createdat;
+    const bucket = timelineDefs.find((def) => def.match(created));
+    if (bucket) orderIdToBucketKey.set(String(order.orderid), bucket.key);
+  }
   const orderMeta = new Map(
     params.orders.map((o) => [String(o.orderid), { createdat: o.createdat, total: Number(o.total ?? 0) }])
   );
@@ -71,17 +150,18 @@ export function buildOrdersForDayReport(params: {
   const tableMap = new Map<string, OrdersForDayTableRow>();
   const productTotals = new Map<string, number>();
   const productSizeTotals = new Map<string, Map<string, number>>();
-  const hourOrders = new Map<number, Set<string>>();
-  const hourUnits = new Map<number, number>();
+  const bucketOrders = new Map<string, Set<string>>();
+  const bucketUnits = new Map<string, number>();
 
   let totalUnits = 0;
   let totalRevenue = 0;
 
   for (const order of params.orders) {
     totalRevenue += Number(order.total ?? 0);
-    const hour = sofiaHourFromIso(order.createdat);
-    if (!hourOrders.has(hour)) hourOrders.set(hour, new Set());
-    hourOrders.get(hour)!.add(String(order.orderid));
+    const bucketKey = orderIdToBucketKey.get(String(order.orderid));
+    if (!bucketKey) continue;
+    if (!bucketOrders.has(bucketKey)) bucketOrders.set(bucketKey, new Set());
+    bucketOrders.get(bucketKey)!.add(String(order.orderid));
   }
 
   for (const item of params.items) {
@@ -93,9 +173,10 @@ export function buildOrdersForDayReport(params: {
     const qty = Math.max(1, Number(item.quantity ?? 1));
     totalUnits += qty;
 
-    const meta = orderMeta.get(orderId)!;
-    const hour = sofiaHourFromIso(meta.createdat);
-    hourUnits.set(hour, (hourUnits.get(hour) ?? 0) + qty);
+    const bucketKey = orderIdToBucketKey.get(orderId);
+    if (bucketKey) {
+      bucketUnits.set(bucketKey, (bucketUnits.get(bucketKey) ?? 0) + qty);
+    }
 
     const rowKey = `${productName}\0${size}`;
     const existing = tableMap.get(rowKey);
@@ -145,29 +226,21 @@ export function buildOrdersForDayReport(params: {
       return { name, units, sizes };
     });
 
-  const maxHour = Math.max(0, ...[...hourOrders.keys(), ...hourUnits.keys()]);
-  const hourly: OrdersForDayHourBucket[] = [];
-  for (let hour = 0; hour <= Math.min(23, maxHour + 1); hour++) {
-    hourly.push({
-      hour,
-      label: `${String(hour).padStart(2, '0')}:00`,
-      orders: hourOrders.get(hour)?.size ?? 0,
-      units: hourUnits.get(hour) ?? 0,
-    });
-  }
-  while (hourly.length < 24) {
-    const hour = hourly.length;
-    hourly.push({
-      hour,
-      label: `${String(hour).padStart(2, '0')}:00`,
-      orders: hourOrders.get(hour)?.size ?? 0,
-      units: hourUnits.get(hour) ?? 0,
-    });
-  }
+  const hourly: OrdersForDayHourBucket[] = timelineDefs.map((def) => ({
+    key: def.key,
+    hour: def.hour,
+    label: def.label,
+    orders: bucketOrders.get(def.key)?.size ?? 0,
+    units: bucketUnits.get(def.key) ?? 0,
+  }));
 
   return {
     dayLabel: params.dayLabel,
     dayKey: params.dayKey,
+    rangeMode: params.window.mode,
+    rangeStart: params.window.startDate,
+    rangeEnd: params.window.endDate,
+    timelineKind: params.window.mode === 'multiDay' ? 'daily' : 'hourly',
     orderCount: params.orders.length,
     totalUnits,
     totalRevenue: Math.round(totalRevenue * 100) / 100,
