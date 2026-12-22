@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
+import CountryFlag from '@/components/checkout/CountryFlag';
 import type { CountryCode } from 'libphonenumber-js';
 import {
   DEFAULT_COUNTRY,
@@ -204,7 +205,7 @@ export default function PhoneNumberInput({
           aria-label="Избор на държава"
           aria-expanded={open}
         >
-          <span className="text-base leading-none">{activeCountry.flag}</span>
+          <CountryFlag iso={activeCountry.iso} size="md" />
           <span className="tabular-nums text-[#6b6b6b]">+{activeCountry.callingCode}</span>
           <ChevronDown size={14} className="text-[#6b6b6b]" />
         </button>
@@ -249,7 +250,7 @@ export default function PhoneNumberInput({
                       c.iso === country ? 'bg-[#f9f7f2]' : ''
                     }`}
                   >
-                    <span className="text-base leading-none">{c.flag}</span>
+                    <CountryFlag iso={c.iso} size="sm" />
                     <span className="flex-1 text-[#1a1a1a]">{c.nameBg}</span>
                     <span className="tabular-nums text-[#6b6b6b]">+{c.callingCode}</span>
                   </button>
