@@ -45,7 +45,7 @@ export function buildLabelPayload(params: BuildLabelParams) {
       cdAmount: params.codAmount,
       cdType: 'get',
       cdCurrency: 'EUR',
-      ...codPayoutServicesExtras(params.codAmount),
+      ...codPayoutServicesExtras(params.codAmount, params.sender),
       ...(params.draft.smsNotification ? { smsNotification: true } : {}),
     },
     instructions: [

@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
-import { DEFAULT_COD_PAYOUT_IBAN, ECONT_FINANCIAL_SERVICES_BIC } from '@/lib/econt/cod-payout';
 import { buildLabelPayload, type BuildLabelParams } from '@/lib/econt/labels';
 
 function sampleParams(overrides: Partial<BuildLabelParams> = {}): BuildLabelParams {
@@ -57,7 +56,6 @@ function unchangedCoreFields(payload: ReturnType<typeof buildLabelPayload>) {
     cdAmount: services.cdAmount,
     cdType: services.cdType,
     cdCurrency: services.cdCurrency,
-    cdPayOptions: services.cdPayOptions,
     instructionType: instructions[0].type,
     rejectAction: returnParams.rejectAction,
     rejectOriginalParcelPaySide: returnParams.rejectOriginalParcelPaySide,
@@ -133,13 +131,6 @@ describe('Econt createLabel payload — SMS and one-way delivery', () => {
       cdAmount: 59,
       cdType: 'get',
       cdCurrency: 'EUR',
-      cdPayOptions: {
-        method: 'bank',
-        IBAN: DEFAULT_COD_PAYOUT_IBAN,
-        BIC: ECONT_FINANCIAL_SERVICES_BIC,
-        bankCurrency: 'EUR',
-        payDays: [1],
-      },
       instructionType: 'return',
       rejectAction: 'return_to_sender',
       rejectOriginalParcelPaySide: 'receiver',

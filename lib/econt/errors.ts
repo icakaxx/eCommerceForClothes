@@ -41,11 +41,28 @@ export function mapEcontHttpError(
       raw,
     });
   }
+  if (status === 517) {
+    return new EcontAppError({
+      code: 'ECONT_COD_PAYOUT',
+      title: 'Наложен платеж — изплащане по банка',
+      message:
+        message?.trim() ||
+        'Еконт отхвърли настройките за изплащане на наложен платеж (често IBAN, който не е активиран в акаунта).',
+      suggestion:
+        'Проверете IBAN в портала на Еконт. За валидация без inline банка: ECONT_COD_PAYOUT_MODE=none. След одобрение: mode=bank или шаблон.',
+      retryable: false,
+      httpStatus: 400,
+      raw,
+    });
+  }
   if (status >= 500) {
     return new EcontAppError({
       code: 'ECONT_SERVER',
       title: 'Временен проблем с Еконт',
-      message: 'Не успяхме да получим отговор от тестовата система на Еконт. Опитайте отново.',
+      message:
+        message && message !== 'Unknown Econt response'
+          ? message
+          : 'Не успяхме да получим отговор от Еконт. Опитайте отново.',
       retryable: true,
       httpStatus: status,
       raw,

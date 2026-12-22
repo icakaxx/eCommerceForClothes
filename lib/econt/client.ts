@@ -36,7 +36,7 @@ export async function econtPost<TResponse>(
   }
 
   if (!response.ok) {
-    throw mapEcontHttpError(response.status, extractEcontMessage(parsed));
+    throw mapEcontHttpError(response.status, extractEcontMessage(parsed), parsed);
   }
 
   if (parsed && typeof parsed === 'object' && parsed !== null && 'error' in parsed) {

@@ -463,9 +463,22 @@ export default function AdminShipmentsPage() {
         },
       }),
     });
-    const data = await res.json();
+    let data: {
+      success?: boolean;
+      error?: { message?: string; title?: string; suggestion?: string };
+    };
+    try {
+      data = await res.json();
+    } catch {
+      setActionError(`Грешка при валидация (HTTP ${res.status}). Опитайте отново или проверете логовете на сървъра.`);
+      return;
+    }
     if (!data.success) {
-      setActionError(data.error?.message ?? data.error?.title ?? 'Грешка при валидация');
+      const parts = [
+        data.error?.message ?? data.error?.title ?? 'Грешка при валидация',
+        data.error?.suggestion,
+      ].filter(Boolean);
+      setActionError(parts.join(' '));
       return;
     }
     setValidationHash(data.validationHash);

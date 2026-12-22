@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
@@ -37,41 +37,81 @@ async function tryValidate(name: string, payload: Record<string, unknown>) {
 }
 
 describe.runIf(live)('Econt live validate (set ECONT_* in env)', () => {
-  it('compares COD payload variants (offices are placeholders)', async () => {
-    const withBank = basePayload();
-    const label = withBank.label as Record<string, unknown>;
-    const services = label.services as Record<string, unknown>;
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+  it('nomenclatures responds', async () => {
+    const { data } = await econtPost<{ cities?: unknown[] }>(
+      'Nomenclatures/NomenclaturesService.getCities.json',
+      { countryCode: 'BGR' }
+    );
+    expect((data.cities ?? []).length).toBeGreaterThan(0);
+  });
 
-    const withoutBank = basePayload();
-    const s2 = (withoutBank.label as Record<string, unknown>).services as Record<string, unknown>;
-    delete s2.cdPayOptions;
+  it('validate with real office codes from nomenclatures', async () => {
+    const { data: citiesData } = await econtPost<{ cities?: Array<{ id: number; name: string }> }>(
+      'Nomenclatures/NomenclaturesService.getCities.json',
+      { countryCode: 'BGR' }
+    );
+    const lovech =
+      citiesData.cities?.find((c) => c.name.toLowerCase().includes('ловеч')) ??
+      citiesData.cities?.[0];
+    expect(lovech?.id).toBeTruthy();
 
-    const templateOnly = basePayload();
-    const s3 = (templateOnly.label as Record<string, unknown>).services as Record<string, unknown>;
-    delete s3.cdPayOptions;
-    s3.cdPayOptionsTemplate = 'default';
+    const { data: officesData } = await econtPost<{ offices?: Array<{ code: string; name: string }> }>(
+      'Nomenclatures/NomenclaturesService.getOffices.json',
+      { countryCode: 'BGR', cityID: lovech!.id }
+    );
+    const office = officesData.offices?.[0];
+    expect(office?.code).toBeTruthy();
 
-    const bankMinimal = basePayload();
-    const s4 = (bankMinimal.label as Record<string, unknown>).services as Record<string, unknown>;
-    s4.cdPayOptions = {
-      method: 'bank',
-      IBAN: DEFAULT_COD_PAYOUT_IBAN,
-      BIC: ECONT_FINANCIAL_SERVICES_BIC,
-      bankCurrency: 'EUR',
-      payDays: 1,
-    };
+    function payloadFor(codPayOptions: Record<string, unknown> | null) {
+      const payload = buildLabelPayload({
+        mode: 'validate',
+        sender: { name: 'Modabox Test', phones: ['0879000000'], officeCode: office!.code },
+        receiver: {
+          name: 'Test Receiver',
+          phones: ['0888123456'],
+          deliveryType: 'office',
+          officeCode: office!.code,
+        },
+        draft: { packageCount: 1, weight: 1, payAfterAccept: true, payAfterTest: true },
+        codAmount: 10,
+        deliveryPayer: 'receiver',
+      }) as Record<string, unknown>;
+      const services = (payload.label as Record<string, unknown>).services as Record<string, unknown>;
+      if (codPayOptions === null) {
+        delete services.cdPayOptions;
+      } else if (codPayOptions) {
+        services.cdPayOptions = codPayOptions;
+      }
+      return payload;
+    }
+
+    const withoutBank = payloadFor(null);
+
+    vi.stubEnv('ECONT_COD_PAYOUT_MODE', 'bank');
+    const withBankEur = buildLabelPayload({
+      mode: 'validate',
+      sender: { name: 'Нейко Илиев', phones: ['0878607525'], officeCode: office!.code },
+      receiver: {
+        name: 'Test Receiver',
+        phones: ['0888123456'],
+        deliveryType: 'office',
+        officeCode: office!.code,
+      },
+      draft: { packageCount: 1, weight: 1, payAfterAccept: true, payAfterTest: true },
+      codAmount: 10,
+      deliveryPayer: 'receiver',
+    }) as Record<string, unknown>;
 
     const results = await Promise.all([
-      tryValidate('withBank (current)', withBank),
-      tryValidate('withoutBank', withoutBank),
-      tryValidate('templateOnly', templateOnly),
-      tryValidate('bankMinimal payDays number', bankMinimal),
+      tryValidate('realOffices+withoutBank', withoutBank),
+      tryValidate('realOffices+withBank EUR+client', withBankEur),
     ]);
-
     console.table(results);
-    console.log('current services:', JSON.stringify(services, null, 2));
 
-    // At least one variant should not be Econt 517 if credentials work.
-    expect(results.some((r) => r.ok || (r.status !== 517 && r.status !== undefined))).toBe(true);
+    expect(results[0]?.ok).toBe(true);
   });
+
 });

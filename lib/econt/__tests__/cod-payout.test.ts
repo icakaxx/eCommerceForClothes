@@ -23,11 +23,19 @@ describe('cod-payout', () => {
     expect(bicForBulgarianIban(DEFAULT_COD_PAYOUT_IBAN)).toBe(ECONT_FINANCIAL_SERVICES_BIC);
   });
 
-  it('uses bank cdPayOptions by default', () => {
-    const extras = resolveCodPayoutForLabel();
-    expect(extras).toEqual({
+  it('omits payout options when mode=none', () => {
+    vi.stubEnv('ECONT_COD_PAYOUT_MODE', 'none');
+    expect(resolveCodPayoutForLabel()).toEqual({});
+  });
+
+  it('sends bank cdPayOptions when mode=bank', () => {
+    vi.stubEnv('ECONT_COD_PAYOUT_MODE', 'bank');
+    expect(
+      resolveCodPayoutForLabel({ name: 'Нейко Илиев', phones: ['0878607525'] })
+    ).toEqual({
       cdPayOptions: {
         method: 'bank',
+        client: { name: 'Нейко Илиев', phones: ['0878607525'] },
         IBAN: DEFAULT_COD_PAYOUT_IBAN,
         BIC: ECONT_FINANCIAL_SERVICES_BIC,
         bankCurrency: 'EUR',
@@ -42,16 +50,20 @@ describe('cod-payout', () => {
   });
 
   it('allows overriding IBAN, BIC, currency and pay days via env', () => {
+    vi.stubEnv('ECONT_COD_PAYOUT_MODE', 'bank');
     vi.stubEnv('ECONT_CD_IBAN', 'BG38UNCR70004623123649');
     vi.stubEnv('ECONT_CD_BIC', 'UNCRBGSF');
-    vi.stubEnv('ECONT_CD_BANK_CURRENCY', 'BGN');
+    vi.stubEnv('ECONT_CD_BANK_CURRENCY', 'EUR');
     vi.stubEnv('ECONT_CD_PAY_DAYS', '2, 3');
-    expect(resolveCodPayoutForLabel()).toEqual({
+    expect(
+      resolveCodPayoutForLabel({ name: 'Modabox', phones: ['0888123456'] })
+    ).toEqual({
       cdPayOptions: {
         method: 'bank',
+        client: { name: 'Modabox', phones: ['0888123456'] },
         IBAN: 'BG38UNCR70004623123649',
         BIC: 'UNCRBGSF',
-        bankCurrency: 'BGN',
+        bankCurrency: 'EUR',
         payDays: [2, 3],
       },
     });

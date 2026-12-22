@@ -90,10 +90,12 @@ curl -H "Authorization: Bearer YOUR_CRON_SECRET" https://your-domain.com/api/adm
 
 По [документацията на Еконт](https://www.econt.com/developers/39-nalozhen-platezh.html), при `cdType: get` сумата се изплаща към търговеца според `cdPayOptions` или запазен шаблон.
 
-По подразбиране в `lib/econt/cod-payout.ts` е конфигурирано **изплащане по банка** към IBAN `BG29ECFE40141036021600` (BIC `ECFEBG22`, валута EUR, `payDays: 1`). Опционално в env:
+По подразбиране **`ECONT_COD_PAYOUT_MODE=bank`** — `cdPayOptions` с IBAN, **име и телефон на подателя** (`client` в заявката; задължително за Еконт). IBAN по подразбиране: `BG29ECFE40141036021600`, BIC `ECFEBG22`, валута **EUR** (не BGN).
 
-- `ECONT_CD_PAY_OPTIONS_TEMPLATE` — ако имате шаблон в акаунта Еконт, само името му (презаписва IBAN)
-- `ECONT_CD_IBAN`, `ECONT_CD_BIC`, `ECONT_CD_BANK_CURRENCY`, `ECONT_CD_PAY_DAYS` (напр. `1` или `2,3`)
+Ако валидирането падне:
+
+- `ECONT_COD_PAYOUT_MODE=none` — само `cdAmount` / `cdCurrency`
+- `ECONT_COD_PAYOUT_MODE=template` + `ECONT_CD_PAY_OPTIONS_TEMPLATE` — шаблон от акаунта
 
 При **validate/create** на товарителница полетата отиват в `label.services`.
 
