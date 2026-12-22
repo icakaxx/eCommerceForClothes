@@ -43,7 +43,7 @@ CRON_SECRET=...   # за POST /api/admin/econt/shipments/sync с header x-cron-s
 
 ## 5. Econt mappings
 
-- `LabelService.createLabel` — `mode: validate|create`, `shipmentType: pack`, `sizeUnder60cm`, `payAfterAccept`, `payAfterTest`, return instructions, `services.cdAmount/cdType/cdCurrency`
+- `LabelService.createLabel` — `mode: validate|create`, `shipmentType: pack`, `sizeUnder60cm`, `payAfterAccept`, `payAfterTest`, return instructions, `services.cdAmount/cdType/cdCurrency`, `services.cdPayOptions` (bank IBAN) или `cdPayOptionsTemplate`
 - `ShipmentService.getShipmentStatuses` — batch по `shipmentNumbers`
 - `PaymentReportService.PaymentReport` — `dateFrom` / `dateTo`
 - Nomenclatures — `getCities`, `getOffices`, `AddressService.validateAddress`
@@ -86,13 +86,24 @@ curl -H "Authorization: Bearer YOUR_CRON_SECRET" https://your-domain.com/api/adm
 - **Реално Demo (read-only / validate):** nomenclatures, validate label — след конфигурирани credentials  
 - **Create / payout:** изисква ваш ръчен тест след подател; PaymentReport Demo често връща `PaymentReportRows: null` — UI показва „Няма налични тестови данни“
 
-## 10. Ограничения
+## 10. Наложен платеж — изплащане по банка
 
-- Само `demo.econt.com` (проверка в `lib/econt/config.ts`)
-- `cdPayOptions` office payout — зависи от Demo акаунт; при блокировка — ясна грешка от Econt validate
+По [документацията на Еконт](https://www.econt.com/developers/39-nalozhen-platezh.html), при `cdType: get` сумата се изплаща към търговеца според `cdPayOptions` или запазен шаблон.
+
+По подразбиране в `lib/econt/cod-payout.ts` е конфигурирано **изплащане по банка** към IBAN `BG29ECFE40141036021600` (BIC `ECFEBG22`, валута EUR, `payDays: 1`). Опционално в env:
+
+- `ECONT_CD_PAY_OPTIONS_TEMPLATE` — ако имате шаблон в акаунта Еконт, само името му (презаписва IBAN)
+- `ECONT_CD_IBAN`, `ECONT_CD_BIC`, `ECONT_CD_BANK_CURRENCY`, `ECONT_CD_PAY_DAYS` (напр. `1` или `2,3`)
+
+При **validate/create** на товарителница полетата отиват в `label.services`.
+
+## 11. Ограничения
+
+- Demo vs production — `ECONT_ENV` в `lib/econt/config.ts`
+- Bank COD изисква одобрена сметка/договор в акаунта Еконт; при отказ — грешка от `validate`
 - Checkout/office free-text — изисква ръчен избор на офис при неоднозначност
 
-## 11. Security
+## 12. Security
 
 - Credentials само server-side  
 - Admin Bearer на всички `/api/admin/econt/*`  

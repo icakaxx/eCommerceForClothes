@@ -2,6 +2,7 @@ import 'server-only';
 
 import crypto from 'crypto';
 import { econtPost } from '@/lib/econt/client';
+import { codPayoutServicesExtras } from '@/lib/econt/cod-payout';
 import type { LabelCreateResponse, ShipmentDraftConfig } from '@/lib/econt/types';
 
 export type BuildLabelParams = {
@@ -44,6 +45,7 @@ export function buildLabelPayload(params: BuildLabelParams) {
       cdAmount: params.codAmount,
       cdType: 'get',
       cdCurrency: 'EUR',
+      ...codPayoutServicesExtras(params.codAmount),
       ...(params.draft.smsNotification ? { smsNotification: true } : {}),
     },
     instructions: [
