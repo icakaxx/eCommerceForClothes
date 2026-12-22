@@ -16,6 +16,7 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { trackServerEvent } from '@/lib/vercel-analytics';
 import { validateCheckoutDelivery } from '@/lib/econt/checkout-validation';
 import { formatManualSettlementDeliveryNote } from '@/lib/econt/city-search';
+import { toE164 } from '@/lib/phone/phone-utils';
 
 interface OrderData {
   customer: {
@@ -363,6 +364,16 @@ async function createOrder(orderData: OrderData): Promise<string> {
 export async function POST(request: NextRequest) {
   try {
     const orderData: OrderData = await request.json();
+
+    // Normalize + validate the customer phone (default country: Bulgaria).
+    const normalizedPhone = toE164(String(orderData.customer?.telephone ?? ''), 'BG');
+    if (!normalizedPhone) {
+      return NextResponse.json(
+        { success: false, error: 'Моля, въведете валиден телефонен номер.' },
+        { status: 400 }
+      );
+    }
+    orderData.customer.telephone = normalizedPhone;
 
     const deliveryCheck = await validateCheckoutDelivery({
       deliveryType: orderData.delivery.type,

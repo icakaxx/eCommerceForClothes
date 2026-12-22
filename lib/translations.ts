@@ -959,8 +959,8 @@ export const translations: Record<Language, Translations> = {
     placeOrder: 'Place Order',
     placingOrder: 'Placing Order...',
     invalidEmail: 'Please enter a valid email address',
-    invalidPhone: 'Please enter a valid Bulgarian phone number (e.g., 0888123456 or +359888123456)',
-    phoneRequired: 'Phone number is required',
+    invalidPhone: 'Please enter a valid phone number.',
+    phoneRequired: 'Please enter a phone number.',
     emailRequired: 'Email is required',
 
     // Tooltips
@@ -1701,8 +1701,8 @@ export const translations: Record<Language, Translations> = {
     placeOrder: 'Направи поръчка',
     placingOrder: 'Обработване на поръчката...',
     invalidEmail: 'Моля, въведете валиден имейл адрес',
-    invalidPhone: 'Моля, въведете валиден български телефонен номер (напр., 0888123456 или +359888123456)',
-    phoneRequired: 'Телефонният номер е задължителен',
+    invalidPhone: 'Моля, въведете валиден телефонен номер.',
+    phoneRequired: 'Моля, въведете телефонен номер.',
     emailRequired: 'Имейлът е задължителен',
 
     // Tooltips

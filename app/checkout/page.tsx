@@ -10,6 +10,8 @@ import { useStoreSettings } from '@/context/StoreSettingsContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCheckoutStore, type DeliveryType } from '@/store/checkoutStore';
 import EcontLookupFields from '@/components/checkout/EcontLookupFields';
+import PhoneNumberInput from '@/components/checkout/PhoneNumberInput';
+import { isValidPhone as isValidIntlPhone, toE164 } from '@/lib/phone/phone-utils';
 import { checkoutCityOfficeClientErrors } from '@/lib/econt/city-search';
 import { translations } from '@/lib/translations';
 import { ShoppingBag, Truck, MapPin, Package } from 'lucide-react';
@@ -236,25 +238,8 @@ export default function CheckoutPage() {
   }, [isAuthenticated, user, formData.firstName, formData.email, formData.telephone, updateFormData]);
 
   // Validation functions
-  const validateBulgarianPhone = (phone: string): boolean => {
-    if (!phone || phone.trim() === '') return false;
-    
-    // Remove spaces and dashes
-    const cleaned = phone.replace(/[\s-]/g, '');
-    
-    // Bulgarian phone formats:
-    // 1. 10 digits starting with 0 (e.g., 0888123456)
-    // 2. +359 followed by 9 digits (e.g., +359888123456)
-    // 3. 00359 followed by 9 digits (e.g., 00359888123456)
-    
-    const patterns = [
-      /^0\d{9}$/,                    // 0888123456
-      /^\+359\d{9}$/,                // +359888123456
-      /^00359\d{9}$/                 // 00359888123456
-    ];
-    
-    return patterns.some(pattern => pattern.test(cleaned));
-  };
+  // International phone validation (default country: Bulgaria) via libphonenumber-js.
+  const validatePhoneValue = (phone: string): boolean => isValidIntlPhone(phone, 'BG');
 
   const validateEmail = (email: string): boolean => {
     if (!email || email.trim() === '') return false;
@@ -283,7 +268,7 @@ export default function CheckoutPage() {
     if (field === 'telephone') {
       if (!value || value.trim() === '') {
         error = t.phoneRequired;
-      } else if (!validateBulgarianPhone(value)) {
+      } else if (!validatePhoneValue(value)) {
         error = t.invalidPhone;
       }
     } else if (field === 'email') {
@@ -345,7 +330,7 @@ export default function CheckoutPage() {
     // Validate phone and email before submission
     const phoneError = !formData.telephone || formData.telephone.trim() === '' 
       ? t.phoneRequired 
-      : !validateBulgarianPhone(formData.telephone) 
+      : !validatePhoneValue(formData.telephone) 
         ? t.invalidPhone 
         : undefined;
     
@@ -429,7 +414,7 @@ export default function CheckoutPage() {
           firstName: formData.firstName,
           lastName: formData.lastName,
           email: formData.email,
-          telephone: formData.telephone,
+          telephone: toE164(formData.telephone, 'BG') ?? formData.telephone,
           country: formData.country,
           city: formData.manualSettlement
             ? (formData.settlementLabel?.trim() || formData.city)
@@ -786,14 +771,11 @@ export default function CheckoutPage() {
                       <label className="block text-sm font-medium text-[#1a1a1a] mb-2">
                         {t.telephone} *
                       </label>
-                      <input
-                        type="tel"
+                      <PhoneNumberInput
                         value={formData.telephone || ''}
-                        onChange={(e) => handleInputChange('telephone', e.target.value)}
-                        onBlur={(e) => handleBlur('telephone', e.target.value)}
-                        className={`w-full px-3 py-2 border rounded-xl focus:outline-none focus:ring-2 focus:ring-[#7d8461]/25 focus:border-[#7d8461] ${
-                          validationErrors.telephone ? 'border-red-500' : 'border-[#e8e4dc]'
-                        }`}
+                        onChange={(val) => handleInputChange('telephone', val)}
+                        onBlur={() => handleBlur('telephone', formData.telephone || '')}
+                        hasError={Boolean(validationErrors.telephone)}
                         required
                       />
                       {validationErrors.telephone && (
