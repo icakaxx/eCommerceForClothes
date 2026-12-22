@@ -23,10 +23,11 @@ import { formatAdminOrderItemLine, variantDisplayFromOrderItem, orderItemProduct
 import { orderItemSizeLabel, productTypeNameFromOrderItem } from '@/lib/econt/shipment-product-filter';
 import { sortSizeValues } from '@/lib/variant-stock';
 import OrdersForDayPanel from '../components/econt/OrdersForDayPanel';
+import CodPayoutMethodsPanel from '../components/econt/CodPayoutMethodsPanel';
 import ClickToCallPhone from '../components/econt/ClickToCallPhone';
 import { MANUAL_SETTLEMENT_NOTE_PREFIX } from '@/lib/econt/city-search';
 
-type Tab = 'labels' | 'products' | 'dayOrders' | 'senders';
+type Tab = 'labels' | 'products' | 'dayOrders' | 'senders' | 'codPayout';
 
 /** Page numbers for pagination bar (1 = newest orders). Inserts gaps as 0 for ellipsis. */
 function shipmentPaginationItems(current: number, totalPages: number): number[] {
@@ -564,10 +565,19 @@ export default function AdminShipmentsPage() {
           <button type="button" className={`rounded-full px-4 py-2 text-sm ${tab === 'senders' ? 'bg-black text-white' : 'border'}`} onClick={() => setTab('senders')}>
             Данни за подател
           </button>
+          <button
+            type="button"
+            className={`rounded-full px-4 py-2 text-sm ${tab === 'codPayout' ? 'bg-black text-white' : 'border'}`}
+            onClick={() => setTab('codPayout')}
+          >
+            Наложен платеж — получаване
+          </button>
         </div>
 
         {tab === 'senders' ? (
           <SenderProfilesPanel onSendersChanged={reloadSenders} />
+        ) : tab === 'codPayout' ? (
+          <CodPayoutMethodsPanel />
         ) : tab === 'dayOrders' ? (
           <OrdersForDayPanel />
         ) : tab === 'products' ? (

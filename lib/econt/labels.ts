@@ -24,6 +24,8 @@ export type BuildLabelParams = {
   codAmount: number;
   deliveryPayer: 'receiver' | 'sender';
   notifyEmail?: string;
+  /** When set (from DB settings), overrides env-based COD payout extras. */
+  codPayoutExtras?: Record<string, unknown>;
 };
 
 export function buildLabelPayload(params: BuildLabelParams) {
@@ -45,7 +47,8 @@ export function buildLabelPayload(params: BuildLabelParams) {
       cdAmount: params.codAmount,
       cdType: 'get',
       cdCurrency: 'EUR',
-      ...codPayoutServicesExtras(params.codAmount, params.sender),
+      ...(params.codPayoutExtras ??
+        codPayoutServicesExtras(params.codAmount, params.sender)),
       ...(params.draft.smsNotification ? { smsNotification: true } : {}),
     },
     instructions: [

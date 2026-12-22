@@ -10,6 +10,39 @@ import type { ShipmentDraftConfig } from '@/lib/econt/types';
 import { computeProductCodFromOrder, validateShipmentDraft } from '@/lib/econt/validation';
 import { reconcileFinancialSources } from '@/lib/econt/reconciliation';
 import { getEcontRuntimeEnv } from '@/lib/econt/config';
+import {
+  codPayoutExtrasFromSettings,
+  getEcontCodPayoutSettings,
+} from '@/lib/econt/cod-payout-settings';
+
+async function codPayoutExtrasForSender(
+  codAmount: number,
+  sender: { first_name: string; last_name: string; phone: string; office_code: string }
+) {
+  const settings = await getEcontCodPayoutSettings();
+  try {
+    return codPayoutExtrasFromSettings(
+      codAmount,
+      {
+        name: `${sender.first_name} ${sender.last_name}`.trim(),
+        phones: [sender.phone],
+        officeCode: sender.office_code,
+      },
+      settings
+    );
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : 'Невалидни настройки за наложен платеж.';
+    throw new EcontAppError({
+      code: 'COD_PAYOUT_SETTINGS',
+      title: 'Наложен платеж — начин на получаване',
+      message,
+      suggestion:
+        'Отворете „Наложен платеж — получаване“ в Пратки и проверете IBAN или офиса за изплащане.',
+      retryable: false,
+      httpStatus: 400,
+    });
+  }
+}
 
 export async function logShipmentAudit(params: {
   shipmentId?: string;
@@ -395,6 +428,8 @@ export async function validateAndPersistShipment(params: {
       ? { street: receiver.address.street, num: receiver.address.num, other: receiver.address.other }
       : undefined;
 
+  const codPayoutExtras = await codPayoutExtrasForSender(codAmount, sender);
+
   const labelParams = {
     mode: 'validate' as const,
     sender: {
@@ -414,6 +449,7 @@ export async function validateAndPersistShipment(params: {
     codAmount,
     deliveryPayer,
     notifyEmail: params.draft.emailNotification ? receiver.email : undefined,
+    codPayoutExtras,
   };
 
   const payload = labelParams;
@@ -504,6 +540,8 @@ export async function createShipmentLabel(params: { shipmentId: string; adminId:
   const receiver = await buildReceiverContext(order, draft);
   const codAmount = Number(shipment.expected_cod_amount ?? computeCodForOrder(order));
 
+  const codPayoutExtras = await codPayoutExtrasForSender(codAmount, sender);
+
   try {
     const apiResult = await callCreateLabel({
       mode: 'create',
@@ -525,6 +563,7 @@ export async function createShipmentLabel(params: { shipmentId: string; adminId:
       },
       draft,
       codAmount,
+      codPayoutExtras,
       deliveryPayer: (shipment.delivery_payer as 'receiver' | 'sender') ?? 'receiver',
     });
 
