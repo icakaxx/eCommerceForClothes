@@ -465,6 +465,7 @@ export default function AdminShipmentsPage() {
     });
     let data: {
       success?: boolean;
+      validationHash?: string;
       error?: { message?: string; title?: string; suggestion?: string };
     };
     try {
@@ -481,7 +482,7 @@ export default function AdminShipmentsPage() {
       setActionError(parts.join(' '));
       return;
     }
-    setValidationHash(data.validationHash);
+    setValidationHash(data.validationHash ?? null);
   };
 
   const createLabel = async () => {
