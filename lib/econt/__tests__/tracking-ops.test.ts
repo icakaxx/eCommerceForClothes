@@ -17,6 +17,8 @@ describe('official status phrases', () => {
     expect(normalizeEcontStatus('Приета в Еконт')).toBe('accepted');
     expect(normalizeEcontStatus('Пътува по линия')).toBe('in_transit');
     expect(normalizeEcontStatus('В офис')).toBe('in_office');
+    expect(normalizeEcontStatus('Приета в офис')).toBe('accepted');
+    expect(normalizeEcontStatus('Пристигнала в офис')).toBe('in_office');
     expect(normalizeEcontStatus('Доставена')).toBe('delivered');
     expect(normalizeEcontStatus('Връща се към подател')).toBe('returning');
     expect(normalizeEcontStatus('Върната и доставена към подател')).toBe('returned');

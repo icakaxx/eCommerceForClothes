@@ -9,14 +9,14 @@ import {
 } from '@/lib/econt/forward-config';
 import {
   dwellHoursSince,
-  inferOfficeDwellStart,
   isEligibleForForwardQueue,
-  mergeDwellStart,
   type TrackingEventRow,
 } from '@/lib/econt/forward-dwell';
 import { orderLinesFingerprint, type OrderItemLine } from '@/lib/econt/forward-order-match';
 import { enrichOrdersWithVariantDetails } from '@/lib/enrich-order-item-variants';
 import { runTrackingSync } from '@/lib/econt/sync-service';
+import { shipmentOrderEmbed } from '@/lib/econt/supabase-relations';
+import { computeOfficeDwellFields } from '@/lib/econt/forward-dwell';
 
 const ORDER_JOIN = `orderid, status, createdat, deliverytype, econtoffice, total, subtotal,
   customers(firstname, lastname, telephone, email, city),
@@ -25,7 +25,7 @@ const ORDER_JOIN = `orderid, status, createdat, deliverytype, econtoffice, total
 const SHIPMENT_DETAIL_SELECT = `id, order_id, shipment_number, normalized_delivery_status, raw_delivery_status,
   internal_forward_status, office_dwell_started_at, office_dwell_office_name, forward_manual_order_id,
   receiver_snapshot, sender_snapshot, collected_cod_amount, total_price, last_sync_at,
-  orders(${ORDER_JOIN})`;
+  ${shipmentOrderEmbed(ORDER_JOIN)}`;
 
 const CONTACT_OUTCOMES = [
   'no_answer',
@@ -43,11 +43,14 @@ function parseInternalStatus(value: unknown): ForwardInternalStatus {
   return 'pending_contact';
 }
 
-export async function refreshForwardDwellForShipment(shipmentId: string): Promise<void> {
+export async function refreshForwardDwellForShipment(
+  shipmentId: string,
+  options?: { previousNormalized?: string | null }
+): Promise<void> {
   const { data: row } = await supabaseAdmin
     .from('econt_shipments')
     .select(
-      'id, normalized_delivery_status, office_dwell_started_at, office_dwell_office_name, receiver_snapshot, order_id, orders(econtoffice)'
+      `id, normalized_delivery_status, office_dwell_started_at, office_dwell_office_name, receiver_snapshot, order_id, ${shipmentOrderEmbed('econtoffice')}` as '*'
     )
     .eq('id', shipmentId)
     .maybeSingle();
@@ -64,30 +67,21 @@ export async function refreshForwardDwellForShipment(shipmentId: string): Promis
     .eq('shipment_id', shipmentId)
     .order('event_time', { ascending: true });
 
-  const inferred = inferOfficeDwellStart(
-    (events ?? []) as TrackingEventRow[],
-    row.receiver_snapshot,
-    orderEcontOffice
-  );
-
-  const persisted = row.office_dwell_started_at ? new Date(row.office_dwell_started_at) : null;
-  const merged = mergeDwellStart(
-    persisted,
-    inferred.startedAt,
-    row.normalized_delivery_status,
-    row.normalized_delivery_status
-  );
-
-  const officeName =
-    row.normalized_delivery_status === 'in_office'
-      ? row.office_dwell_office_name ?? inferred.officeLabel
-      : null;
+  const patch = computeOfficeDwellFields({
+    normalizedStatus: row.normalized_delivery_status,
+    previousNormalized: options?.previousNormalized ?? null,
+    officeDwellStartedAt: row.office_dwell_started_at,
+    officeDwellOfficeName: row.office_dwell_office_name,
+    events: (events ?? []) as TrackingEventRow[],
+    receiverSnapshot: row.receiver_snapshot,
+    orderEcontOffice,
+  });
 
   await supabaseAdmin
     .from('econt_shipments')
     .update({
-      office_dwell_started_at: merged ? merged.toISOString() : null,
-      office_dwell_office_name: officeName,
+      office_dwell_started_at: patch.office_dwell_started_at,
+      office_dwell_office_name: patch.office_dwell_office_name,
       updated_at: new Date().toISOString(),
     })
     .eq('id', shipmentId);
@@ -149,7 +143,7 @@ export async function listForwardQueue(params: {
     .select(
       `id, order_id, shipment_number, normalized_delivery_status, internal_forward_status,
        office_dwell_started_at, office_dwell_office_name, forward_manual_order_id, last_sync_at,
-       collected_cod_amount, total_price, orders(${ORDER_JOIN})`
+       collected_cod_amount, total_price, ${shipmentOrderEmbed(ORDER_JOIN)}` as '*'
     )
     .not('shipment_number', 'is', null)
     .gte('created_at', since.toISOString())
@@ -236,19 +230,28 @@ export async function getForwardStats() {
     const key = String(item.internalForwardStatus ?? 'pending_contact');
     byStatus[key] = (byStatus[key] ?? 0) + 1;
   }
+  const { data: syncRow } = await supabaseAdmin
+    .from('econt_shipments')
+    .select('last_sync_at')
+    .not('last_sync_at', 'is', null)
+    .order('last_sync_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
   return {
     eligible,
     pipelineTotal: items.length,
     byInternalStatus: byStatus,
     thresholdHours: forwardDwellThresholdHours(),
     enabled: forwardModuleEnabled(),
+    lastTrackingSyncAt: syncRow?.last_sync_at ?? null,
   };
 }
 
 export async function getForwardShipmentDetail(shipmentId: string) {
   const { data: shipment, error } = await supabaseAdmin
     .from('econt_shipments')
-    .select(SHIPMENT_DETAIL_SELECT)
+    .select(SHIPMENT_DETAIL_SELECT as '*')
     .eq('id', shipmentId)
     .maybeSingle();
 

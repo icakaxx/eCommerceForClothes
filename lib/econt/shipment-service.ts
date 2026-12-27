@@ -613,9 +613,16 @@ export async function createShipmentLabel(params: { shipmentId: string; adminId:
 export async function syncShipmentsByIds(shipmentIds: string[]) {
   const { data: shipments } = await supabaseAdmin
     .from('econt_shipments')
-    .select('id, shipment_number')
+    .select('id, shipment_number, normalized_delivery_status, receiver_snapshot, order_id')
     .in('id', shipmentIds)
     .not('shipment_number', 'is', null);
+
+  const orderIds = [...new Set((shipments ?? []).map((s) => s.order_id).filter(Boolean))];
+  const orderOfficeById = new Map<string, string | null>();
+  if (orderIds.length) {
+    const { data: orders } = await supabaseAdmin.from('orders').select('orderid, econtoffice').in('orderid', orderIds);
+    for (const o of orders ?? []) orderOfficeById.set(o.orderid, o.econtoffice ?? null);
+  }
 
   const numbers = (shipments ?? []).map((s) => s.shipment_number).filter(Boolean) as string[];
   if (numbers.length === 0) return { processed: 0, success: 0, failure: 0 };
@@ -625,8 +632,14 @@ export async function syncShipmentsByIds(shipmentIds: string[]) {
   let failure = 0;
 
   for (const entry of statuses) {
-    const mapped = mapStatusRow(entry);
-    const shipment = (shipments ?? []).find((s) => s.shipment_number === mapped.shipmentNumber);
+    const shipment = (shipments ?? []).find(
+      (s) => s.shipment_number === entry.status?.shipmentNumber
+    );
+    const mapped = mapStatusRow(entry, {
+      receiverSnapshot: shipment?.receiver_snapshot,
+      orderEcontOffice: shipment ? orderOfficeById.get(shipment.order_id) ?? null : null,
+    });
+    const previousNormalized = shipment?.normalized_delivery_status ?? null;
     if (entry.error || !entry.status || !shipment || !mapped.shipmentNumber) {
       failure += 1;
       if (shipment) {
@@ -692,7 +705,7 @@ export async function syncShipmentsByIds(shipmentIds: string[]) {
         );
       }
       const { refreshForwardDwellForShipment } = await import('@/lib/econt/forward-service');
-      await refreshForwardDwellForShipment(shipment.id);
+      await refreshForwardDwellForShipment(shipment.id, { previousNormalized });
       success += 1;
     } catch {
       failure += 1;

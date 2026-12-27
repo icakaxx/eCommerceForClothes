@@ -1,14 +1,21 @@
 import 'server-only';
 
 import type { NormalizedShipmentStatus } from '@/lib/econt/types';
-import { parseEcontTimestamp } from '@/lib/econt/tracking';
 import { forwardDwellThresholdHours } from '@/lib/econt/forward-config';
 
-const OFFICE_EVENT_TYPES = new Set([
-  'office',
-  'in_delivery_office',
-  'in_office',
-  'arrived_in_office',
+/** Final receiver office — not pickup, hub transit, or courier routing. */
+const FINAL_DELIVERY_OFFICE_TYPES = new Set(['office', 'in_delivery_office', 'in_office', 'arrived_in_office']);
+
+const NON_RECEIVER_OFFICE_TYPES = new Set([
+  'in_pickup_office',
+  'arrival_departure_from_hub',
+  'courier_direction',
+  'prepared',
+  'failed_delivery',
+  'redirect',
+  'return',
+  'is_returning_to_sender',
+  'returned_to_sender',
 ]);
 
 export type TrackingEventRow = {
@@ -23,15 +30,16 @@ function normalizeOfficeToken(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-function eventLooksLikeOfficeArrival(ev: TrackingEventRow): boolean {
-  const type = String(ev.event_type ?? '').toLowerCase();
-  if (OFFICE_EVENT_TYPES.has(type)) return true;
-  const desc = String(ev.description ?? '').toLowerCase();
-  if (desc.includes('office') || desc.includes('офис') || desc.includes('arrived')) return true;
+function eventDestinationType(ev: TrackingEventRow): string {
   const payload = ev.original_payload ?? {};
-  const dest = String(payload.destinationType ?? '').toLowerCase();
-  if (OFFICE_EVENT_TYPES.has(dest)) return true;
-  return false;
+  return String(payload.destinationType ?? ev.event_type ?? '').toLowerCase();
+}
+
+function eventLooksLikeOfficeArrival(ev: TrackingEventRow): boolean {
+  const dest = eventDestinationType(ev);
+  if (!dest) return false;
+  if (NON_RECEIVER_OFFICE_TYPES.has(dest)) return false;
+  return FINAL_DELIVERY_OFFICE_TYPES.has(dest);
 }
 
 function receiverOfficeHints(receiverSnapshot: unknown, orderEcontOffice?: string | null): string[] {
@@ -75,16 +83,6 @@ export function inferOfficeDwellStart(
         startedAt: when,
         officeLabel: ev.office?.trim() || orderEcontOffice?.trim() || null,
       };
-    }
-  }
-
-  if (sorted.length > 0) {
-    const last = sorted[sorted.length - 1];
-    if (eventLooksLikeOfficeArrival(last) && last.event_time) {
-      const when = new Date(last.event_time);
-      if (!Number.isNaN(when.getTime())) {
-        return { startedAt: when, officeLabel: last.office?.trim() || null };
-      }
     }
   }
 
@@ -152,13 +150,49 @@ export function mergeDwellStart(
   persisted: Date | null,
   inferred: Date | null,
   normalized: string | null,
-  previousNormalized?: string | null
+  _previousNormalized?: string | null
 ): Date | null {
   if (normalized !== 'in_office') return null;
   if (persisted) return persisted;
   if (inferred) return inferred;
-  if (previousNormalized !== 'in_office' && normalized === 'in_office') {
-    return new Date();
-  }
   return null;
+}
+
+export function computeOfficeDwellFields(params: {
+  normalizedStatus: string | null;
+  previousNormalized?: string | null;
+  officeDwellStartedAt: Date | string | null;
+  officeDwellOfficeName?: string | null;
+  events: TrackingEventRow[];
+  receiverSnapshot: unknown;
+  orderEcontOffice?: string | null;
+}): { office_dwell_started_at: string | null; office_dwell_office_name: string | null } {
+  const persisted = params.officeDwellStartedAt
+    ? new Date(params.officeDwellStartedAt)
+    : null;
+  const persistedValid =
+    persisted && !Number.isNaN(persisted.getTime()) ? persisted : null;
+
+  const inferred = inferOfficeDwellStart(
+    params.events,
+    params.receiverSnapshot,
+    params.orderEcontOffice
+  );
+
+  const merged = mergeDwellStart(
+    persistedValid,
+    inferred.startedAt,
+    params.normalizedStatus,
+    params.previousNormalized
+  );
+
+  const officeName =
+    params.normalizedStatus === 'in_office'
+      ? params.officeDwellOfficeName?.trim() || inferred.officeLabel || null
+      : null;
+
+  return {
+    office_dwell_started_at: merged ? merged.toISOString() : null,
+    office_dwell_office_name: officeName,
+  };
 }

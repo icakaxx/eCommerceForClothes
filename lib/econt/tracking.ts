@@ -1,8 +1,11 @@
 import 'server-only';
 
 import { econtPost } from '@/lib/econt/client';
-import { normalizeEcontStatus } from '@/lib/econt/status-mapper';
+import { resolveNormalizedDeliveryStatus } from '@/lib/econt/status-resolve';
 import type { ShipmentStatusEntry } from '@/lib/econt/types';
+import { parseEcontTimestamp } from '@/lib/econt/timestamps';
+
+export { parseEcontTimestamp } from '@/lib/econt/timestamps';
 
 export async function fetchShipmentStatuses(shipmentNumbers: string[]) {
   const { data } = await econtPost<{ shipmentStatuses?: ShipmentStatusEntry[] }>(
@@ -12,14 +15,13 @@ export async function fetchShipmentStatuses(shipmentNumbers: string[]) {
   return data.shipmentStatuses ?? [];
 }
 
-export function parseEcontTimestamp(value: unknown): Date | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === 'number') return new Date(value);
-  const d = new Date(String(value));
-  return Number.isNaN(d.getTime()) ? null : d;
-}
-
-export function mapStatusRow(row: ShipmentStatusEntry) {
+export function mapStatusRow(
+  row: ShipmentStatusEntry,
+  context?: {
+    receiverSnapshot?: unknown;
+    orderEcontOffice?: string | null;
+  }
+) {
   const status = row.status;
   if (!status) {
     return {
@@ -27,7 +29,12 @@ export function mapStatusRow(row: ShipmentStatusEntry) {
       normalized: 'unknown' as const,
     };
   }
-  const normalized = normalizeEcontStatus(status.shortDeliveryStatus ?? status.shortDeliveryStatusEn);
+  const normalized = resolveNormalizedDeliveryStatus({
+    rawStatus: status.shortDeliveryStatus ?? status.shortDeliveryStatusEn,
+    trackingEvents: status.trackingEvents,
+    receiverSnapshot: context?.receiverSnapshot,
+    orderEcontOffice: context?.orderEcontOffice,
+  });
   return {
     shipmentNumber: status.shipmentNumber,
     rawStatus: status.shortDeliveryStatus ?? status.shortDeliveryStatusEn ?? null,

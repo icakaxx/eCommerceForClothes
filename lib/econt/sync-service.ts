@@ -16,7 +16,7 @@ export type SyncRunResult = {
   message: string;
 };
 
-async function expireStaleLocks(now: Date) {
+async function expireStaleLocks(syncType: 'tracking' | 'payment_report', now: Date) {
   const cutoff = new Date(now.getTime() - SYNC_INTERVALS_MS.lockLease).toISOString();
   await supabaseAdmin
     .from('econt_sync_runs')
@@ -25,13 +25,13 @@ async function expireStaleLocks(now: Date) {
       completed_at: now.toISOString(),
       error_summary: 'Lock lease expired',
     })
-    .eq('sync_type', 'tracking')
+    .eq('sync_type', syncType)
     .eq('status', 'running')
     .lt('started_at', cutoff);
 }
 
 async function acquireLock(now: Date): Promise<{ id: string } | null> {
-  await expireStaleLocks(now);
+  await expireStaleLocks('tracking', now);
   const { data: running } = await supabaseAdmin
     .from('econt_sync_runs')
     .select('id')
@@ -152,6 +152,16 @@ export type PaymentSyncResult = {
 /** Pulls the COD payout report when the last attempt is older than 30 minutes. Read-only toward Econt. */
 export async function runDuePaymentSync(now = new Date()): Promise<PaymentSyncResult> {
   const idle: PaymentSyncResult = { skipped: true, failed: false, imported: 0, totalRows: 0 };
+  await expireStaleLocks('payment_report', now);
+
+  const { data: runningPayment } = await supabaseAdmin
+    .from('econt_sync_runs')
+    .select('id, started_at')
+    .eq('sync_type', 'payment_report')
+    .eq('status', 'running')
+    .limit(1);
+  if (runningPayment?.length) return idle;
+
   const { data: recent } = await supabaseAdmin
     .from('econt_sync_runs')
     .select('started_at, status')
@@ -159,10 +169,6 @@ export async function runDuePaymentSync(now = new Date()): Promise<PaymentSyncRe
     .order('started_at', { ascending: false })
     .limit(1);
   const last = recent?.[0];
-  if (last?.status === 'running') {
-    const started = new Date(last.started_at).getTime();
-    if (!Number.isNaN(started) && now.getTime() - started < SYNC_INTERVALS_MS.lockLease) return idle;
-  }
   if (last && last.status !== 'failed' && !isPaymentReportDue(last.started_at, now)) return idle;
 
   const { data: lock, error: lockError } = await supabaseAdmin

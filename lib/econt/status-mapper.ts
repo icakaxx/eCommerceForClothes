@@ -9,6 +9,8 @@ export function normalizeEcontStatus(raw?: string | null): NormalizedShipmentSta
   if (s.includes('връща') || s.includes('returning') || s.includes('return to')) return 'returning';
   if ((s.includes('deliver') || s.includes('доставен')) && !s.includes('out')) return 'delivered';
   if (s.includes('out for') || s.includes('куриер')) return 'out_for_delivery';
+  if (/пристигнала\s+в\s+офис|arrived\s+in\s+office/.test(s)) return 'in_office';
+  if (/приета\s+в\s+офис/.test(s)) return 'accepted';
   if (s.includes('office') || s.includes('офис')) return 'in_office';
   if (s.includes('transit') || s.includes('пътува') || s.includes('превоз') || s.includes('линия') || s.includes('отпътува') || s.includes('маршрут')) return 'in_transit';
   if (s.includes('accept') || s.includes('приета') || s.includes('registered')) return 'accepted';

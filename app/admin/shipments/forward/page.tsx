@@ -48,15 +48,30 @@ export default function ForwardShipmentsPage() {
   const [mapOrderId, setMapOrderId] = useState('');
   const [forwardMessage, setForwardMessage] = useState('');
   const [modalShipmentId, setModalShipmentId] = useState<string | null>(null);
+  const [queueError, setQueueError] = useState<string | null>(null);
+  const [statsError, setStatsError] = useState<string | null>(null);
+  const [queueLoadedAt, setQueueLoadedAt] = useState<string | null>(null);
+  const [lastTrackingSyncAt, setLastTrackingSyncAt] = useState<string | null>(null);
 
   const loadStats = useCallback(async () => {
-    const res = await fetch('/api/admin/econt/forward/stats', { headers: await adminAuthHeaders() });
-    const data = await res.json();
-    if (data.success) setStats(data);
+    try {
+      const res = await fetch('/api/admin/econt/forward/stats', { headers: await adminAuthHeaders() });
+      const data = await res.json();
+      if (data.success) {
+        setStats(data);
+        setStatsError(null);
+        if (data.lastTrackingSyncAt) setLastTrackingSyncAt(String(data.lastTrackingSyncAt));
+      } else {
+        setStatsError(data.error?.message ?? 'Неуспешно зареждане на статистиката.');
+      }
+    } catch {
+      setStatsError('Мрежова грешка при зареждане на статистиката.');
+    }
   }, []);
 
   const loadQueue = useCallback(async () => {
     setLoading(true);
+    setQueueError(null);
     try {
       const params = new URLSearchParams({
         page: String(page),
@@ -70,7 +85,13 @@ export default function ForwardShipmentsPage() {
         setItems(data.items ?? []);
         setTotal(Number(data.total ?? 0));
         setThresholdHours(Number(data.thresholdHours ?? 72));
+        setQueueLoadedAt(new Date().toISOString());
+        setQueueError(null);
+      } else {
+        setQueueError(data.error?.message ?? 'Неуспешно зареждане на опашката.');
       }
+    } catch {
+      setQueueError('Мрежова грешка при зареждане на опашката.');
     } finally {
       setLoading(false);
     }
@@ -205,6 +226,19 @@ export default function ForwardShipmentsPage() {
 
         {syncMessage ? <p className="mb-3 text-sm text-gray-600">{syncMessage}</p> : null}
 
+        {statsError ? (
+          <p className="mb-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+            {statsError}
+          </p>
+        ) : null}
+
+        {lastTrackingSyncAt ? (
+          <p className="mb-3 text-xs text-gray-500">
+            Последна успешна синхронизация на tracking в базата: {fmtTime(lastTrackingSyncAt)}
+            {queueLoadedAt ? ` · Списъкът е зареден: ${fmtTime(queueLoadedAt)}` : null}
+          </p>
+        ) : null}
+
         <div className="mb-6 grid gap-3 sm:grid-cols-3">
           {statCards.map((card) => (
             <div key={card.label} className="rounded-lg border bg-white p-4 shadow-sm">
@@ -248,6 +282,25 @@ export default function ForwardShipmentsPage() {
         <div className="overflow-hidden rounded-lg border bg-white shadow-sm">
           {loading ? (
             <p className="p-6 text-gray-500">Зареждане…</p>
+          ) : queueError ? (
+            <div className="space-y-3 p-6">
+              <p className="text-sm text-red-700">{queueError}</p>
+              {items.length > 0 ? (
+                <p className="text-xs text-gray-500">
+                  Показваме последно успешно заредените {items.length} реда от кеша на страницата.
+                </p>
+              ) : null}
+              <button
+                type="button"
+                className="rounded border px-3 py-1.5 text-sm hover:bg-gray-50"
+                onClick={() => {
+                  void loadQueue();
+                  void loadStats();
+                }}
+              >
+                Опитай отново
+              </button>
+            </div>
           ) : items.length === 0 ? (
             <p className="p-6 text-gray-500">Няма пратки за избрания филтър.</p>
           ) : (

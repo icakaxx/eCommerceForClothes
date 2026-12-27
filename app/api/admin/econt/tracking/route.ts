@@ -18,6 +18,7 @@ import {
 } from '@/lib/econt/tracking-dashboard';
 import { buildProductGroups } from '@/lib/econt/tracking-product-groups';
 import { enrichOrderItemRowsWithVariantDetails } from '@/lib/enrich-order-item-variants';
+import { shipmentOrderEmbed } from '@/lib/econt/supabase-relations';
 
 async function productGroupsForView(
   view: Array<{
@@ -70,7 +71,7 @@ export async function GET(request: NextRequest) {
     const { data: universe, error } = await supabaseAdmin
       .from('econt_shipments')
       .select(
-        'id, order_id, shipment_number, created_at, normalized_delivery_status, raw_delivery_status, collected_cod_amount, collected_cod_at, paid_cod_amount, paid_cod_at, expected_cod_amount, last_sync_at, last_sync_error, sender_due_amount, econt_tracking_events(event_time, description, event_type), orders(customers(firstname, lastname, telephone, city))'
+        `id, order_id, shipment_number, created_at, normalized_delivery_status, raw_delivery_status, collected_cod_amount, collected_cod_at, paid_cod_amount, paid_cod_at, expected_cod_amount, last_sync_at, last_sync_error, sender_due_amount, econt_tracking_events(event_time, description, event_type), ${shipmentOrderEmbed('customers(firstname, lastname, telephone, city)')}` as '*'
       )
       .not('shipment_number', 'is', null)
       .order('created_at', { ascending: false })
@@ -235,7 +236,9 @@ export async function GET(request: NextRequest) {
       if (storedIds.length) {
         const { data: pageRows } = await supabaseAdmin
           .from('econt_shipments')
-          .select('*, econt_tracking_events(event_time, description, city, office, event_type), orders(orderid, createdat, deliverycost, customers(firstname, lastname, telephone, email, city))')
+          .select(
+            `*, econt_tracking_events(event_time, description, city, office, event_type), ${shipmentOrderEmbed('orderid, createdat, deliverycost, customers(firstname, lastname, telephone, email, city)')}` as '*'
+          )
           .in('id', storedIds);
         for (const pageRow of pageRows ?? []) fullById.set(pageRow.id, pageRow);
       }
@@ -390,10 +393,15 @@ export async function GET(request: NextRequest) {
     if (pageIds.length) {
       const { data: pageRows } = await supabaseAdmin
         .from('econt_shipments')
-        .select('*, econt_tracking_events(event_time, description, city, office, event_type), orders(orderid, createdat, deliverycost, customers(firstname, lastname, telephone, email, city))')
+        .select(
+          `*, econt_tracking_events(event_time, description, city, office, event_type), ${shipmentOrderEmbed('orderid, createdat, deliverycost, customers(firstname, lastname, telephone, email, city)')}` as '*'
+        )
         .in('id', pageIds);
       const order = new Map(pageIds.map((id, index) => [id, index]));
-      shipments = (pageRows ?? []).sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+      shipments = (pageRows ?? []).sort(
+        (a, b) =>
+          (order.get((a as { id: string }).id) ?? 0) - (order.get((b as { id: string }).id) ?? 0)
+      );
     }
 
     return NextResponse.json({
