@@ -23,7 +23,8 @@ import {
   Boxes,
   ClipboardList,
   ShoppingCart,
-  Radio
+  Radio,
+  Forward
 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -169,6 +170,12 @@ export default function AdminSidebar({ currentPath, collapsed: externalCollapsed
       label: language === 'bg' ? 'Проследи пратки' : 'Track shipments',
       path: '/admin/shipment-tracking',
       icon: Package
+    },
+    {
+      id: 'shipments-forward',
+      label: language === 'bg' ? 'Препрати пратки' : 'Forward shipments',
+      path: '/admin/shipments/forward',
+      icon: Forward
     },
     {
       id: 'customers',

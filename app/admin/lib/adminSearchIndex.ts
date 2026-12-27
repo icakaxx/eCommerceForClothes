@@ -389,6 +389,15 @@ export const adminSearchIndex: SearchableItem[] = [
     description: 'Econt shipment tracking and COD',
     keywords: ['tracking', 'cod', 'проследи', 'пратки', 'наложен']
   },
+  {
+    id: 'shipments-forward',
+    type: 'page',
+    path: '/admin/shipments/forward',
+    title: 'Forward shipments',
+    titleBg: 'Препрати пратки',
+    description: 'Uncollected Econt office parcels 72h+ forward workflow',
+    keywords: ['forward', 'препрати', 'office', 'unclaimed', 'престой', 'еконт']
+  },
 
   // Customers
   {

@@ -691,6 +691,8 @@ export async function syncShipmentsByIds(shipmentIds: string[]) {
           { onConflict: 'shipment_id,source_event_key' }
         );
       }
+      const { refreshForwardDwellForShipment } = await import('@/lib/econt/forward-service');
+      await refreshForwardDwellForShipment(shipment.id);
       success += 1;
     } catch {
       failure += 1;
