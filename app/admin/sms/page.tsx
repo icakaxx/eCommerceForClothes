@@ -5,10 +5,11 @@ import { useRouter } from 'next/navigation';
 import { RefreshCw } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
 import { AdminPage, PageHeader } from '../components/layout';
+import { SmsInOfficePanel } from '../components/sms/SmsInOfficePanel';
 import { getAdminSession } from '@/lib/auth';
 import { adminAuthHeaders } from '@/lib/admin-auth-headers';
 
-type Tab = 'dashboard' | 'history' | 'templates' | 'settings' | 'test';
+type Tab = 'dashboard' | 'inOffice' | 'history' | 'templates' | 'settings' | 'test';
 
 const TEMPLATE_OPTIONS = [
   { id: 'accepted', label: 'SMS 1 — Предадена на Еконт' },
@@ -118,6 +119,7 @@ export default function AdminSmsPage() {
 
   const tabs: { id: Tab; label: string }[] = [
     { id: 'dashboard', label: 'Табло' },
+    { id: 'inOffice', label: 'Пратки в офис' },
     { id: 'history', label: 'История' },
     { id: 'templates', label: 'Шаблони' },
     { id: 'test', label: 'Тестове' },
@@ -208,6 +210,8 @@ export default function AdminSmsPage() {
             <code className="text-xs">npm run dev</code>. За тестове не е нужно <code>SMS_ENABLED=true</code>.
           </p>
         ) : null}
+
+        {tab === 'inOffice' ? <SmsInOfficePanel /> : null}
 
         {tab === 'history' ? (
           <div className="overflow-x-auto rounded-lg border">

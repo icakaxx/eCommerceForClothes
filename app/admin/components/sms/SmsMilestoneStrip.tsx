@@ -22,12 +22,27 @@ const STATE_CLASS: Record<MilestoneState, string> = {
   failed: 'bg-red-600 text-white',
 };
 
-export function SmsMilestoneStrip({ shipmentId }: { shipmentId: string }) {
-  const [data, setData] = useState<{ sentCount: number; milestones: Record<string, { state: MilestoneState }> } | null>(
-    null
-  );
+export type SmsStripData = {
+  sentCount: number;
+  milestones: Record<string, { state: MilestoneState; messageId?: string }>;
+};
+
+export function SmsMilestoneStrip({
+  shipmentId,
+  data: preloaded,
+  onOpenMessage,
+  linkToSmsAdmin,
+}: {
+  shipmentId: string;
+  data?: SmsStripData | null;
+  onOpenMessage?: (messageId: string, eventKey: string) => void;
+  /** @default true for forward queue backward compatibility */
+  linkToSmsAdmin?: boolean;
+}) {
+  const [data, setData] = useState<SmsStripData | null>(preloaded ?? null);
 
   const load = useCallback(async () => {
+    if (preloaded) return;
     const res = await fetch(`/api/admin/sms/indicators?shipmentIds=${encodeURIComponent(shipmentId)}`, {
       headers: await adminAuthHeaders(),
     });
@@ -35,34 +50,66 @@ export function SmsMilestoneStrip({ shipmentId }: { shipmentId: string }) {
     if (json.success && json.indicators?.[shipmentId]) {
       setData(json.indicators[shipmentId]);
     }
-  }, [shipmentId]);
+  }, [preloaded, shipmentId]);
 
   useEffect(() => {
+    if (preloaded) {
+      setData(preloaded);
+      return;
+    }
     void load();
-  }, [load]);
+  }, [load, preloaded]);
 
   if (!data) return <span className="text-xs text-gray-400">…</span>;
 
-  return (
-    <a
-      href="/admin/sms"
-      className="inline-flex flex-col items-start gap-0.5"
-      title="СМСи — виж таб СМСи"
-    >
+  const strip = (
+    <>
       <span className="flex gap-0.5">
         {EVENT_KEYS.map((key, i) => {
           const st = data.milestones[key]?.state ?? 'pending';
-          return (
+          const messageId = data.milestones[key]?.messageId;
+          const pill = (
             <span
-              key={key}
               className={`inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded px-1 text-[10px] font-semibold ${STATE_CLASS[st]}`}
             >
               {LABELS[i]}
             </span>
           );
+          if (messageId && onOpenMessage) {
+            return (
+              <button
+                key={key}
+                type="button"
+                className="cursor-pointer"
+                title={`SMS ${i + 1}: ${st}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onOpenMessage(messageId, key);
+                }}
+              >
+                {pill}
+              </button>
+            );
+          }
+          return (
+            <span key={key} title={`SMS ${i + 1}: ${st}`}>
+              {pill}
+            </span>
+          );
         })}
       </span>
       <span className="text-[10px] text-gray-500">{data.sentCount}/5</span>
-    </a>
+    </>
   );
+
+  if (linkToSmsAdmin !== false && !onOpenMessage) {
+    return (
+      <a href="/admin/sms" className="inline-flex flex-col items-start gap-0.5" title="СМСи — виж таб СМСи">
+        {strip}
+      </a>
+    );
+  }
+
+  return <span className="inline-flex flex-col items-start gap-0.5">{strip}</span>;
 }
