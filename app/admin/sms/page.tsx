@@ -165,9 +165,38 @@ export default function AdminSmsPage() {
             />
             <StatCard
               title="Автоматични SMS"
-              value={(dashboard.gateway as any)?.sendAllowed ? 'SMS_ENABLED' : 'Изключени'}
+              value={(dashboard.pipeline as any)?.automaticActive ? 'Включени' : 'Изключени'}
+            />
+            <StatCard
+              title="SMS_ENABLED (сървър)"
+              value={
+                (dashboard.pipeline as any)?.envKillSwitchOff
+                  ? 'false / липсва'
+                  : (dashboard.gateway as any)?.envEnabled
+                    ? 'true'
+                    : 'false'
+              }
             />
           </div>
+        ) : null}
+
+        {tab === 'dashboard' && dashboard && !(dashboard.pipeline as any)?.automaticActive ? (
+          <p className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800">
+            Автоматичният pipeline е спрян, ако липсва някое от:{' '}
+            <code className="text-xs">SMS_ENABLED=true</code> в env на сървъра (Vercel Production), конфигуриран
+            gateway (<code className="text-xs">SMS_GATEWAY_*</code>), и отметка{' '}
+            <strong>Глобално SMS</strong> в Настройки. Тестовият режим не го изключва — само ограничава
+            получателите до allowlist.
+            {(dashboard.pipeline as any)?.envKillSwitchOff ? (
+              <>
+                {' '}
+                В момента <code className="text-xs">SMS_ENABLED</code> не е <code>true</code> на този сървър.
+              </>
+            ) : null}
+            {!(dashboard.settings as any)?.master_enabled && !(dashboard.pipeline as any)?.envKillSwitchOff ? (
+              <> Отметката „Глобално SMS“ в DB е изключена.</>
+            ) : null}
+          </p>
         ) : null}
 
         {tab === 'dashboard' && dashboard && !(dashboard.gateway as any)?.configured ? (

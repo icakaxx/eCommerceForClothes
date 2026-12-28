@@ -8,6 +8,9 @@
     },
     "app/api/cron/sms-daily-report/route.ts": {
       "maxDuration": 60
+    },
+    "app/api/cron/sms-pipeline-status/route.ts": {
+      "maxDuration": 10
     }
   },
   "crons": [
