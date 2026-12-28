@@ -1,4 +1,15 @@
 {
+  "functions": {
+    "app/api/cron/econt-sync/route.ts": {
+      "maxDuration": 60
+    },
+    "app/api/cron/sms-worker/route.ts": {
+      "maxDuration": 60
+    },
+    "app/api/cron/sms-daily-report/route.ts": {
+      "maxDuration": 60
+    }
+  },
   "crons": [
     {
       "path": "/api/cron/econt-sync",

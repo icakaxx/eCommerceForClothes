@@ -36,7 +36,8 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const result = await runTrackingSync({ onlyDue: true, limit: 40 });
+    // Keep batches small so the function finishes within Vercel time limits (cron runs every 5 min).
+    const result = await runTrackingSync({ onlyDue: true, limit: 12, runSmsEligibility: false });
     const payment = await runDuePaymentSync();
     const paymentNote = payment.skipped
       ? ''

@@ -24,6 +24,7 @@ async function handleSync(request: NextRequest) {
       shipmentIds: ids && ids.length ? ids : null,
       onlyDue,
       limit: ids?.length ? Math.min(ids.length, 80) : 40,
+      runSmsEligibility: true,
     });
     const status = result.alreadyRunning ? 409 : 200;
     return NextResponse.json(

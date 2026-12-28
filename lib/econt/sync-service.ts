@@ -57,6 +57,8 @@ export async function runTrackingSync(params: {
   shipmentIds?: string[] | null;
   onlyDue?: boolean;
   limit?: number;
+  /** SMS eligibility runs on sms-worker cron; off by default for tracking sync. */
+  runSmsEligibility?: boolean;
 }): Promise<SyncRunResult> {
   const now = new Date();
   const lock = await acquireLock(now);
@@ -108,7 +110,9 @@ export async function runTrackingSync(params: {
       };
     }
 
-    const result = await syncShipmentsByIds(ids);
+    const result = await syncShipmentsByIds(ids, {
+      runSmsEligibility: params.runSmsEligibility === true,
+    });
     const unchanged = Math.max(0, result.success);
     await supabaseAdmin
       .from('econt_sync_runs')
