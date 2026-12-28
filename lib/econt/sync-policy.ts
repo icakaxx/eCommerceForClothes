@@ -5,7 +5,8 @@ export const SYNC_INTERVALS_MS = {
   deliveredIncomplete: 10 * 60 * 1000,
   deliveredComplete: 6 * 60 * 60 * 1000,
   paymentReport: 30 * 60 * 1000,
-  lockLease: 8 * 60 * 1000,
+  /** Stale if sync did not finish (e.g. Vercel timeout); real runs should complete in under ~60s. */
+  lockLease: 2 * 60 * 1000,
 } as const;
 
 const ACTIVE = new Set(['prepared', 'accepted', 'in_transit', 'in_office', 'out_for_delivery', 'returning']);

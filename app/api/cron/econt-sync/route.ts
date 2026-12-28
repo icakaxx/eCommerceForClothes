@@ -47,6 +47,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: !result.alreadyRunning,
       alreadyRunning: result.alreadyRunning,
+      runningSince: result.runningSince ?? null,
       environment: getEcontRuntimeEnv(),
       processed: result.processed,
       successCount: result.success,

@@ -9,6 +9,8 @@ import { getEcontRuntimeEnv } from '@/lib/econt/config';
 
 export type SyncRunResult = {
   alreadyRunning: boolean;
+  /** ISO timestamp when the current tracking lock started (only if alreadyRunning). */
+  runningSince?: string;
   processed: number;
   success: number;
   failure: number;
@@ -34,7 +36,7 @@ async function acquireLock(now: Date): Promise<{ id: string } | null> {
   await expireStaleLocks('tracking', now);
   const { data: running } = await supabaseAdmin
     .from('econt_sync_runs')
-    .select('id')
+    .select('id, started_at')
     .eq('sync_type', 'tracking')
     .eq('status', 'running')
     .limit(1);
@@ -63,13 +65,25 @@ export async function runTrackingSync(params: {
   const now = new Date();
   const lock = await acquireLock(now);
   if (!lock) {
+    const { data: active } = await supabaseAdmin
+      .from('econt_sync_runs')
+      .select('started_at')
+      .eq('sync_type', 'tracking')
+      .eq('status', 'running')
+      .order('started_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const runningSince = active?.started_at ?? undefined;
     return {
       alreadyRunning: true,
+      runningSince,
       processed: 0,
       success: 0,
       failure: 0,
       unchanged: 0,
-      message: 'Синхронизацията вече се изпълнява. Данните ще се обновят след приключването ѝ.',
+      message: runningSince
+        ? `Синхронизацията вече се изпълнява (от ${runningSince}). Опитайте отново след около минута.`
+        : 'Синхронизацията вече се изпълнява. Данните ще се обновят след приключването ѝ.',
     };
   }
 
