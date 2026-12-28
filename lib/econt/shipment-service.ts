@@ -706,6 +706,8 @@ export async function syncShipmentsByIds(shipmentIds: string[]) {
       }
       const { refreshForwardDwellForShipment } = await import('@/lib/econt/forward-service');
       await refreshForwardDwellForShipment(shipment.id, { previousNormalized });
+      const { onShipmentTrackingSynced } = await import('@/lib/sms/post-sync');
+      await onShipmentTrackingSynced(shipment.id);
       success += 1;
     } catch {
       failure += 1;

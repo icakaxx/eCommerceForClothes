@@ -12,6 +12,7 @@ import { adminAuthHeaders } from '@/lib/admin-auth-headers';
 import { FORWARD_STATUS_LABELS_BG } from '@/lib/econt/forward-labels';
 import { STATUS_LABELS_BG } from '@/lib/econt/status-mapper';
 import { formatEur } from '@/lib/econt/money';
+import { SmsMilestoneStrip } from '../../components/sms/SmsMilestoneStrip';
 
 type ViewMode = 'eligible' | 'pipeline' | 'all';
 
@@ -313,6 +314,7 @@ export default function ForwardShipmentsPage() {
                   <th className="p-3">Статус Еконт</th>
                   <th className="p-3">Вътрешен</th>
                   <th className="p-3">Престой</th>
+                  <th className="p-3">СМСи</th>
                   <th className="p-3">Обаждания</th>
                 </tr>
               </thead>
@@ -350,11 +352,14 @@ export default function ForwardShipmentsPage() {
                           {FORWARD_STATUS_LABELS_BG[internal as keyof typeof FORWARD_STATUS_LABELS_BG] ?? internal}
                         </td>
                         <td className="p-3">{fmtHours(row.dwellHours)}</td>
+                        <td className="p-3">
+                          <SmsMilestoneStrip shipmentId={row.id} />
+                        </td>
                         <td className="p-3">{row.contactAttempts ?? 0}</td>
                       </tr>
                       {isOpen && detail?.shipment?.id === row.id ? (
                         <tr key={`${row.id}-detail`} className="border-b bg-amber-50/40">
-                          <td colSpan={7} className="p-4">
+                          <td colSpan={8} className="p-4">
                             <DetailPanel
                               detail={detail!}
                               matches={matches}

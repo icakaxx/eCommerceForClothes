@@ -24,7 +24,8 @@ import {
   ClipboardList,
   ShoppingCart,
   Radio,
-  Forward
+  Forward,
+  MessageSquare
 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -176,6 +177,12 @@ export default function AdminSidebar({ currentPath, collapsed: externalCollapsed
       label: language === 'bg' ? 'Препрати пратки' : 'Forward shipments',
       path: '/admin/shipments/forward',
       icon: Forward
+    },
+    {
+      id: 'sms',
+      label: 'СМСи',
+      path: '/admin/sms',
+      icon: MessageSquare
     },
     {
       id: 'customers',

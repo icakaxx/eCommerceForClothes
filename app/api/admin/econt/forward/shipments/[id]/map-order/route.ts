@@ -23,6 +23,8 @@ export async function POST(request: NextRequest, { params }: Params) {
     }
     try {
       const row = await mapForwardManualOrder(id, orderId);
+      const { rotateRecipientCycle } = await import('@/lib/sms/recipient-cycle');
+      await rotateRecipientCycle(id, 'forward_manual_order_mapped');
       return NextResponse.json({ success: true, shipment: row, requestId });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Грешка';
