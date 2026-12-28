@@ -160,10 +160,24 @@ export default function AdminSmsPage() {
             <StatCard title="Опити днес" value={String((dashboard.stats as any)?.attemptedToday ?? 0)} />
             <StatCard title="Грешки днес" value={String((dashboard.stats as any)?.failedToday ?? 0)} />
             <StatCard
-              title="Gateway"
-              value={(dashboard.gateway as any)?.sendAllowed ? 'Активен (env)' : 'Изключен'}
+              title="Gateway credentials"
+              value={(dashboard.gateway as any)?.configured ? 'Конфигуриран' : 'Липсват env'}
+            />
+            <StatCard
+              title="Автоматични SMS"
+              value={(dashboard.gateway as any)?.sendAllowed ? 'SMS_ENABLED' : 'Изключени'}
             />
           </div>
+        ) : null}
+
+        {tab === 'dashboard' && dashboard && !(dashboard.gateway as any)?.configured ? (
+          <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+            Добавете в <code className="text-xs">.env.local</code>:{' '}
+            {((dashboard.gateway as any)?.missingEnv as string[] | undefined)?.join(', ') ||
+              'SMS_GATEWAY_USERNAME, SMS_GATEWAY_PASSWORD, SMS_GATEWAY_DEVICE_ID'}
+            . Стойностите са в приложението SMS Gateway for Android (Server mode). След запис рестартирайте{' '}
+            <code className="text-xs">npm run dev</code>. За тестове не е нужно <code>SMS_ENABLED=true</code>.
+          </p>
         ) : null}
 
         {tab === 'history' ? (
@@ -264,6 +278,14 @@ export default function AdminSmsPage() {
                 className="mt-1 w-full rounded border px-2 py-1"
                 value={String(settings.send_window_end ?? '20:00')}
                 onChange={(e) => setSettings({ ...settings, send_window_end: e.target.value })}
+              />
+            </label>
+            <label className="block text-sm">
+              Час за SMS 3–5 (престой)
+              <input
+                className="mt-1 w-full rounded border px-2 py-1"
+                value={String(settings.reminder_time ?? '10:00')}
+                onChange={(e) => setSettings({ ...settings, reminder_time: e.target.value })}
               />
             </label>
             <button

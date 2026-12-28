@@ -19,6 +19,7 @@ export type SmsSettingsRow = {
   daily_sms_limit: number;
   activation_watermark: string | null;
   daily_report_time: string;
+  reminder_time: string;
   holiday_dates: string[];
   admin_report_phones: string[];
 };
@@ -43,7 +44,9 @@ export async function getSmsSettings(): Promise<SmsSettingsRow> {
     return {
       master_enabled: env.enabled,
       test_mode: env.testMode,
-      test_send_enabled: process.env.SMS_TEST_SEND_ENABLED === 'true',
+      test_send_enabled:
+        process.env.SMS_TEST_SEND_ENABLED === 'true' ||
+        (process.env.SMS_TEST_MODE !== 'false' && process.env.SMS_TEST_SEND_ENABLED !== 'false'),
       template_accepted_enabled: true,
       template_arrived_enabled: true,
       template_dwell_1_enabled: true,
@@ -55,6 +58,7 @@ export async function getSmsSettings(): Promise<SmsSettingsRow> {
       daily_sms_limit: 500,
       activation_watermark: null,
       daily_report_time: '19:00',
+      reminder_time: '10:00',
       holiday_dates: [],
       admin_report_phones: ['+359879119936', '+359879191128'],
     };
@@ -74,6 +78,7 @@ export async function getSmsSettings(): Promise<SmsSettingsRow> {
     daily_sms_limit: data.daily_sms_limit,
     activation_watermark: data.activation_watermark,
     daily_report_time: String(data.daily_report_time).slice(0, 5),
+    reminder_time: String(data.reminder_time ?? '10:00').slice(0, 5),
     holiday_dates: Array.isArray(data.holiday_dates) ? data.holiday_dates.map(String) : [],
     admin_report_phones: Array.isArray(data.admin_report_phones)
       ? data.admin_report_phones.map(String)

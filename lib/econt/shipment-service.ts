@@ -610,7 +610,11 @@ export async function createShipmentLabel(params: { shipmentId: string; adminId:
   }
 }
 
-export async function syncShipmentsByIds(shipmentIds: string[]) {
+export async function syncShipmentsByIds(
+  shipmentIds: string[],
+  options?: { runSmsEligibility?: boolean }
+) {
+  const runSmsEligibility = options?.runSmsEligibility !== false;
   const { data: shipments } = await supabaseAdmin
     .from('econt_shipments')
     .select('id, shipment_number, normalized_delivery_status, receiver_snapshot, order_id')
@@ -706,8 +710,10 @@ export async function syncShipmentsByIds(shipmentIds: string[]) {
       }
       const { refreshForwardDwellForShipment } = await import('@/lib/econt/forward-service');
       await refreshForwardDwellForShipment(shipment.id, { previousNormalized });
-      const { onShipmentTrackingSynced } = await import('@/lib/sms/post-sync');
-      await onShipmentTrackingSynced(shipment.id);
+      if (runSmsEligibility) {
+        const { onShipmentTrackingSynced } = await import('@/lib/sms/post-sync');
+        await onShipmentTrackingSynced(shipment.id);
+      }
       success += 1;
     } catch {
       failure += 1;

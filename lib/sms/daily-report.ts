@@ -6,7 +6,7 @@ import { businessDwellDaysSince, sofiaLocalTime } from '@/lib/sms/business-calen
 import { formatMoneyEur, type TemplateContext } from '@/lib/sms/template-render';
 import { renderReportTemplate } from '@/lib/sms/shipment-context';
 import { enqueueSmsMessage } from '@/lib/sms/outbox';
-import { isSmsSendAllowed } from '@/lib/sms/config';
+import { isAutomaticSmsPipelineActive } from '@/lib/sms/pipeline';
 import { toE164 } from '@/lib/phone/phone-utils';
 
 function todayBoundsSofia(dateKey: string): { start: string; end: string } {
@@ -21,7 +21,7 @@ export async function maybeSendDailyAdminReport(now = new Date()): Promise<{
   reason?: string;
 }> {
   const settings = await getSmsSettings();
-  if (!settings.daily_report_enabled || (!settings.master_enabled && !isSmsSendAllowed())) {
+  if (!settings.daily_report_enabled || !isAutomaticSmsPipelineActive(settings)) {
     return { sent: false, reason: 'disabled' };
   }
 

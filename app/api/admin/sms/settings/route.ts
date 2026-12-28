@@ -32,6 +32,7 @@ export async function PATCH(request: NextRequest) {
         'daily_sms_limit',
         'activation_watermark',
         'daily_report_time',
+        'reminder_time',
         'holiday_dates',
         'admin_report_phones',
       ];

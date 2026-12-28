@@ -30,3 +30,16 @@ export function hasPhysicalAcceptanceEvidence(params: {
   }
   return false;
 }
+
+export function inferFirstAcceptanceAt(events: TrackingEventRow[]): string | null {
+  let best: Date | null = null;
+  for (const ev of events) {
+    const payload = ev.original_payload ?? {};
+    const dest = String(payload.destinationType ?? ev.event_type ?? '').toLowerCase();
+    if (!ACCEPTANCE_DEST_TYPES.has(dest)) continue;
+    const when = ev.event_time ? new Date(ev.event_time) : null;
+    if (!when || Number.isNaN(when.getTime())) continue;
+    if (!best || when < best) best = when;
+  }
+  return best ? best.toISOString() : null;
+}

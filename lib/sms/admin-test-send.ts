@@ -15,7 +15,11 @@ export async function sendAdminTestSms(params: {
   phones: string[];
 }): Promise<Array<{ phone: string; ok: boolean; error?: string; messageId?: string }>> {
   const settings = await getSmsSettings();
-  if (!settings.test_send_enabled && process.env.SMS_TEST_SEND_ENABLED !== 'true') {
+  const testSendAllowed =
+    settings.test_send_enabled ||
+    process.env.SMS_TEST_SEND_ENABLED === 'true' ||
+    (settings.test_mode && process.env.SMS_TEST_MODE !== 'false');
+  if (!testSendAllowed) {
     throw new Error('TEST_SEND_DISABLED');
   }
 

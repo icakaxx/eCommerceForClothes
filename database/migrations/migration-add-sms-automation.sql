@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS public.sms_settings (
   id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   master_enabled boolean NOT NULL DEFAULT false,
   test_mode boolean NOT NULL DEFAULT true,
-  test_send_enabled boolean NOT NULL DEFAULT false,
+  test_send_enabled boolean NOT NULL DEFAULT true,
   template_accepted_enabled boolean NOT NULL DEFAULT true,
   template_arrived_enabled boolean NOT NULL DEFAULT true,
   template_dwell_1_enabled boolean NOT NULL DEFAULT true,
@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS public.sms_settings (
   daily_sms_limit integer NOT NULL DEFAULT 500,
   activation_watermark timestamptz,
   daily_report_time time NOT NULL DEFAULT '19:00',
+  reminder_time time NOT NULL DEFAULT '10:00',
   holiday_dates jsonb NOT NULL DEFAULT '[]'::jsonb,
   admin_report_phones jsonb NOT NULL DEFAULT '["+359879119936","+359879191128"]'::jsonb,
   updated_at timestamptz NOT NULL DEFAULT now()

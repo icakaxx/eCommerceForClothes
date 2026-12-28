@@ -4,7 +4,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAdminAuth, structuredAdminErrorResponse } from '@/lib/admin-api-auth';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { getSmsSettings } from '@/lib/sms/settings';
-import { isSmsSendAllowed, smsGatewayConfig } from '@/lib/sms/config';
+import {
+  isSmsGatewayConfigured,
+  isSmsSendAllowed,
+  smsGatewayConfig,
+  smsGatewayMissingEnv,
+} from '@/lib/sms/config';
+import { gatewayListDevices } from '@/lib/sms/gateway';
+import { isAutomaticSmsPipelineActive, isSmsEnvKillSwitchOff } from '@/lib/sms/pipeline';
 
 export async function GET(request: NextRequest) {
   return withAdminAuth(request, async (_admin, requestId) => {
@@ -30,14 +37,30 @@ export async function GET(request: NextRequest) {
         .in('status', ['sent', 'delivered', 'submitted'])
         .gte('created_at', `${today}T00:00:00Z`);
 
+      const deviceProbe = await gatewayListDevices();
+
       return NextResponse.json({
         success: true,
         settings,
-        gateway: {
-          configured: Boolean(cfg.username && cfg.password && cfg.deviceId),
-          envEnabled: cfg.enabled,
+        pipeline: {
+          envKillSwitchOff: isSmsEnvKillSwitchOff(),
+          automaticActive: isAutomaticSmsPipelineActive(settings),
           sendAllowed: isSmsSendAllowed(),
+        },
+        gateway: {
+          configured: isSmsGatewayConfigured(),
+          missingEnv: smsGatewayMissingEnv(),
+          envEnabled: cfg.enabled,
+          testSendReady: isSmsGatewayConfigured(),
           simNumber: cfg.simNumber,
+          baseUrl: cfg.baseUrl,
+          deviceProbe: deviceProbe.ok
+            ? {
+                ok: true,
+                configuredDeviceFound: deviceProbe.configuredDeviceFound,
+                deviceCount: deviceProbe.deviceCount,
+              }
+            : { ok: false, error: deviceProbe.error },
         },
         stats: {
           queued: queued ?? 0,

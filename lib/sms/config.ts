@@ -37,7 +37,20 @@ export function smsGatewayConfig() {
   };
 }
 
-export function isSmsSendAllowed(): boolean {
+export function smsGatewayMissingEnv(): string[] {
   const cfg = smsGatewayConfig();
-  return cfg.enabled && Boolean(cfg.username && cfg.password && cfg.deviceId);
+  const missing: string[] = [];
+  if (!cfg.username) missing.push('SMS_GATEWAY_USERNAME');
+  if (!cfg.password) missing.push('SMS_GATEWAY_PASSWORD');
+  if (!cfg.deviceId) missing.push('SMS_GATEWAY_DEVICE_ID');
+  return missing;
+}
+
+export function isSmsGatewayConfigured(): boolean {
+  return smsGatewayMissingEnv().length === 0;
+}
+
+/** Automatic production SMS: requires SMS_ENABLED=true and gateway credentials. */
+export function isSmsSendAllowed(): boolean {
+  return process.env.SMS_ENABLED === 'true' && isSmsGatewayConfigured();
 }

@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
         title: 'Тестово изпращане',
         message:
           msg === 'TEST_SEND_DISABLED'
-            ? 'Тестовото изпращане е изключено. Включете test_send_enabled или SMS_TEST_SEND_ENABLED.'
+            ? 'Тестовото изпращане е изключено. Включете „Разреши ръчни тестови изпращания“, SMS_TEST_SEND_ENABLED=true или оставете SMS_TEST_MODE включен (само allowlist номера).'
             : msg === 'PHONE_NOT_ALLOWLISTED'
               ? 'Номерът не е в allowlist.'
               : msg,

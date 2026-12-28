@@ -1,7 +1,11 @@
 import 'server-only';
 
 import { randomUUID } from 'crypto';
-import { smsGatewayConfig } from '@/lib/sms/config';
+import {
+  isSmsGatewayConfigured,
+  smsGatewayConfig,
+  smsGatewayMissingEnv,
+} from '@/lib/sms/config';
 
 export type GatewayMessageState = 'Pending' | 'Processed' | 'Sent' | 'Delivered' | 'Failed' | string;
 
@@ -22,8 +26,12 @@ export async function gatewaySendMessage(params: {
   ttlSeconds?: number;
 }): Promise<{ ok: boolean; gatewayId?: string; state?: string; error?: string; raw?: unknown }> {
   const cfg = smsGatewayConfig();
-  if (!cfg.username || !cfg.password || !cfg.deviceId) {
-    return { ok: false, error: 'SMS gateway not configured' };
+  if (!isSmsGatewayConfigured()) {
+    const missing = smsGatewayMissingEnv().join(', ');
+    return {
+      ok: false,
+      error: `SMS gateway not configured (add to .env.local: ${missing}). Restart dev server after saving.`,
+    };
   }
 
   const id = params.clientMessageId ?? randomUUID();
@@ -102,4 +110,40 @@ export async function gatewayGetMessage(
   }
   const state = (json?.state ?? json?.status) as GatewayMessageState | undefined;
   return { ok: true, state, raw: json };
+}
+
+export async function gatewayListDevices(): Promise<{
+  ok: boolean;
+  configuredDeviceFound?: boolean;
+  error?: string;
+  deviceCount?: number;
+}> {
+  const cfg = smsGatewayConfig();
+  if (!isSmsGatewayConfigured()) {
+    return { ok: false, error: 'SMS gateway not configured' };
+  }
+  const url = `${cfg.baseUrl}/devices`;
+  const res = await fetch(url, {
+    headers: {
+      Authorization: authHeader(cfg.username, cfg.password),
+      Accept: 'application/json',
+    },
+  });
+  const text = await res.text();
+  let json: unknown = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  if (!res.ok) {
+    return { ok: false, error: `HTTP ${res.status}` };
+  }
+  const devices = Array.isArray(json) ? json : [];
+  const found = devices.some((d) => {
+    if (!d || typeof d !== 'object') return false;
+    const id = String((d as { id?: string }).id ?? '');
+    return id === cfg.deviceId;
+  });
+  return { ok: true, configuredDeviceFound: found, deviceCount: devices.length };
 }
