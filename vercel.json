@@ -20,6 +20,9 @@
     },
     "app/api/admin/sms/ops/run-pipeline/route.ts": {
       "maxDuration": 60
+    },
+    "app/api/admin/sms/ops/sync-recent-labels/route.ts": {
+      "maxDuration": 60
     }
   },
   "crons": [

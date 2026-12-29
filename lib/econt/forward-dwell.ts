@@ -27,7 +27,33 @@ export type TrackingEventRow = {
 };
 
 function normalizeOfficeToken(value: string): string {
-  return value.trim().toLowerCase().replace(/\s+/g, ' ');
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\d]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function officeTokens(value: string): string[] {
+  return normalizeOfficeToken(value)
+    .split(' ')
+    .filter((t) => t.length > 1);
+}
+
+function officesFuzzyMatch(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  if (a.includes(b) || b.includes(a)) return true;
+  const ta = officeTokens(a);
+  const tb = officeTokens(b);
+  if (!ta.length || !tb.length) return false;
+  const tbSet = new Set(tb);
+  let overlap = 0;
+  for (const t of ta) {
+    if (tbSet.has(t)) overlap += 1;
+  }
+  const need = Math.min(2, Math.min(ta.length, tb.length));
+  return overlap >= need;
 }
 
 function eventDestinationType(ev: TrackingEventRow): string {
@@ -59,7 +85,8 @@ function eventMatchesReceiverOffice(ev: TrackingEventRow, hints: string[]): bool
   if (hints.length === 0) return true;
   const office = normalizeOfficeToken(String(ev.office ?? ''));
   const desc = normalizeOfficeToken(String(ev.description ?? ''));
-  return hints.some((h) => office.includes(h) || desc.includes(h) || h.includes(office));
+  const blob = `${office} ${desc}`.trim();
+  return hints.some((h) => officesFuzzyMatch(blob, h));
 }
 
 export function inferOfficeDwellStart(

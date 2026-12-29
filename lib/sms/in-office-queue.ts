@@ -165,6 +165,46 @@ function buildSummary(rows: Array<{ bucket: InOfficeBucket | 'incomplete'; cod: 
   return summary;
 }
 
+export async function summarizePendingTrackingSync(params?: { days?: number }) {
+  const days = params?.days ?? 7;
+  const since = new Date();
+  since.setDate(since.getDate() - days);
+  const { data, count, error } = await supabaseAdmin
+    .from('econt_shipments')
+    .select('id, shipment_number, normalized_delivery_status, raw_delivery_status, last_sync_at, created_at', {
+      count: 'exact',
+    })
+    .not('shipment_number', 'is', null)
+    .gte('created_at', since.toISOString())
+    .neq('normalized_delivery_status', 'in_office')
+    .neq('normalized_delivery_status', 'delivered')
+    .neq('normalized_delivery_status', 'returned')
+    .neq('normalized_delivery_status', 'cancelled')
+    .order('created_at', { ascending: false })
+    .limit(8);
+
+  if (error) throw error;
+
+  const staleCutoff = Date.now() - 2 * 60 * 60 * 1000;
+  const stale =
+    (data ?? []).filter((r) => {
+      const ts = r.last_sync_at ? new Date(String(r.last_sync_at)).getTime() : 0;
+      return !ts || ts < staleCutoff;
+    }).length;
+
+  return {
+    pendingCount: count ?? 0,
+    staleSample: (data ?? []).map((r) => ({
+      shipmentNumber: r.shipment_number,
+      status: r.normalized_delivery_status,
+      rawStatus: r.raw_delivery_status,
+      lastSyncAt: r.last_sync_at,
+      createdAt: r.created_at,
+    })),
+    staleAmongSample: stale,
+  };
+}
+
 export async function listInOfficeShipments(params: {
   page?: number;
   pageSize?: number;
@@ -407,5 +447,6 @@ export async function listInOfficeShipments(params: {
         const t = r.last_sync_at ? String(r.last_sync_at) : '';
         return t > max ? t : max;
       }, '') || null,
+    pendingTracking: await summarizePendingTrackingSync({ days: 7 }),
   };
 }

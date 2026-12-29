@@ -49,7 +49,7 @@ export async function loadShipmentSmsContext(shipmentId: string): Promise<Shipme
     .select(
       `id, order_id, shipment_number, normalized_delivery_status, receiver_snapshot,
        office_dwell_office_name, office_dwell_started_at, receiver_due_amount, sender_due_amount,
-       collected_cod_amount, expected_cod_amount, computed_cod_amount, merchant_delivery_cost,
+       collected_cod_amount, expected_cod_amount, computed_cod_amount, merchant_delivery_cost, total_price,
        ${shipmentOrderEmbed('orderid, total, subtotal, deliverycost, discountamount, econtoffice, customerid, order_items(quantity, price, products(name))')}` as '*'
     )
     .eq('id', shipmentId)

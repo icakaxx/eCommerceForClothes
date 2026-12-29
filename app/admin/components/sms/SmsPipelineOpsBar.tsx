@@ -90,6 +90,45 @@ export function SmsPipelineOpsBar({ onCompleted }: { onCompleted?: () => void })
     }
   };
 
+  const syncRecentLabels = async () => {
+    setRunning(true);
+    setResultText(null);
+    setErrorText(null);
+    startElapsed();
+    setPhase('Tracking sync (30 най-стари етикета)…');
+    try {
+      const headers = { ...(await adminAuthHeaders()), 'Content-Type': 'application/json' };
+      const syncRes = await fetch('/api/admin/sms/ops/sync-recent-labels', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ limit: 30 }),
+      });
+      const syncJson = (await syncRes.json()) as OpsResult & {
+        processed?: number;
+        successCount?: number;
+        failureCount?: number;
+        alreadyRunning?: boolean;
+        message?: string;
+      };
+      if (!syncJson.success && !syncJson.alreadyRunning) {
+        setErrorText(syncJson.error?.message ?? 'Sync неуспешен.');
+        return;
+      }
+      setResultText(
+        `Наваксан tracking: обработени ${syncJson.processed ?? 0}, успешни ${syncJson.successCount ?? 0}, грешки ${syncJson.failureCount ?? 0}. ${
+          syncJson.message ?? ''
+        }`
+      );
+      onCompleted?.();
+    } catch (e) {
+      setErrorText(e instanceof Error ? e.message : 'Мрежова грешка.');
+    } finally {
+      clearTimer();
+      setPhase(null);
+      setRunning(false);
+    }
+  };
+
   const checkStatus = async () => {
     setRunning(true);
     setResultText(null);
@@ -148,6 +187,19 @@ export function SmsPipelineOpsBar({ onCompleted }: { onCompleted?: () => void })
             <Stethoscope className="h-4 w-4" />
           )}
           Проверка pipeline
+        </button>
+        <button
+          type="button"
+          disabled={running}
+          className="inline-flex items-center gap-2 rounded-lg border border-amber-600 bg-amber-50 px-3 py-2 text-sm disabled:opacity-50"
+          onClick={() => void syncRecentLabels()}
+        >
+          {running && phase?.includes('30') ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Play className="h-4 w-4" />
+          )}
+          Навакси tracking (30)
         </button>
         {running ? (
           <span className="text-xs font-medium text-amber-800">

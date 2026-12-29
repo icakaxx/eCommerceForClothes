@@ -7,7 +7,7 @@ import { gatewaySendMessage } from '@/lib/sms/gateway';
 import { loadShipmentSmsContext, renderSmsForEvent } from '@/lib/sms/shipment-context';
 import { getSmsSettings } from '@/lib/sms/settings';
 import { isSmsEnvKillSwitchOff } from '@/lib/sms/pipeline';
-import { isLikelyZeroAmountSms } from '@/lib/sms/payment-amounts';
+import { isInconsistentAmountSms, isLikelyZeroAmountSms } from '@/lib/sms/payment-amounts';
 import type { SmsEventType } from '@/lib/sms/config';
 import { smsGatewayConfig } from '@/lib/sms/config';
 
@@ -131,7 +131,12 @@ export async function resendZeroAmountMessages(params: {
     .order('created_at', { ascending: false })
     .limit(500);
 
-  const candidates = (rows ?? []).filter((r) => isLikelyZeroAmountSms(String(r.rendered_body ?? ''))).slice(0, limit);
+  const candidates = (rows ?? [])
+    .filter((r) => {
+      const b = String(r.rendered_body ?? '');
+      return isLikelyZeroAmountSms(b) || isInconsistentAmountSms(b);
+    })
+    .slice(0, limit);
 
   let sent = 0;
   let failed = 0;

@@ -72,8 +72,20 @@ export function isPaymentReportDue(lastStartedAt: string | null, now: Date): boo
   return now.getTime() - last >= SYNC_INTERVALS_MS.paymentReport;
 }
 
+/** Labels from the last few days (e.g. bulk 28.12) must sync often or SMS never sees `in_office`. */
+export function isRecentUndeliveredLabel(row: SyncCandidate, now: Date): boolean {
+  if (!row.createdAt) return false;
+  const created = new Date(row.createdAt).getTime();
+  if (Number.isNaN(created)) return false;
+  if (now.getTime() - created > 7 * 24 * 60 * 60 * 1000) return false;
+  const s = row.normalizedStatus;
+  if (s === 'delivered' || s === 'returned' || s === 'cancelled') return false;
+  return true;
+}
+
 export function priorityRank(row: SyncCandidate, now: Date): number {
   const status = row.normalizedStatus;
+  if (isRecentUndeliveredLabel(row, now)) return -1;
   if (isStaleUnknownLabel(row, now)) return 0;
   if (status && ACTIVE.has(status) && status !== 'returning') return 0;
   if (status === 'returning') return 1;

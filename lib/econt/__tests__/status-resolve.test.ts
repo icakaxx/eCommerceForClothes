@@ -57,6 +57,29 @@ describe('status normalization — pickup vs destination office', () => {
     expect(dwell.startedAt?.toISOString()).toBe('2026-12-24T06:49:57.000Z');
   });
 
+  it('fuzzy-matches Econt office punctuation vs order econtoffice', () => {
+    const events = [
+      {
+        time: '2026-12-29T08:00:00.000Z',
+        destinationType: 'in_delivery_office',
+        destinationDetails: 'София - Добринова скала',
+        officeName: 'София - Добринова скала',
+      },
+    ];
+    const dwell = inferOfficeDwellStart(
+      events.map((ev) => ({
+        event_time: ev.time,
+        event_type: ev.destinationType,
+        description: ev.destinationDetails,
+        office: ev.officeName,
+        original_payload: ev,
+      })),
+      {},
+      'София Добринова скала'
+    );
+    expect(dwell.startedAt?.toISOString()).toBe('2026-12-29T08:00:00.000Z');
+  });
+
   it('does not treat hub events as receiver office dwell', () => {
     const dwell = inferOfficeDwellStart(
       [

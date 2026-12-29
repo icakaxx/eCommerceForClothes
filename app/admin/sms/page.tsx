@@ -40,10 +40,25 @@ export default function AdminSmsPage() {
   const [bulkResending, setBulkResending] = useState(false);
   const [historyFeedback, setHistoryFeedback] = useState<string | null>(null);
 
-  const looksLikeZeroAmountSms = (body: string) =>
-    /Дължима сума:\s*0,00\s*€/.test(body) ||
-    /Общо:\s*0,00\s*€/.test(body) ||
-    /Дължима сума:\s*\+ доставка/.test(body);
+  const looksLikeBadAmountSms = (body: string) => {
+    if (
+      /Дължима сума:\s*0,00\s*€/.test(body) ||
+      /Общо:\s*0,00\s*€/.test(body) ||
+      /Дължима сума:\s*\+ доставка/.test(body)
+    ) {
+      return true;
+    }
+    const codM = body.match(/Дължима сума:\s*([\d,]+)\s*€/);
+    const shipM = body.match(/\+\s*([\d,]+)\s*€\s*доставка/);
+    const totM = body.match(/Общо:\s*([\d,]+)\s*€/);
+    if (codM && totM) {
+      const cod = Number(codM[1].replace(',', '.'));
+      const ship = shipM ? Number(shipM[1].replace(',', '.')) : 0;
+      const tot = Number(totM[1].replace(',', '.'));
+      if (tot < cod - 0.5 || Math.abs(tot - (cod + ship)) > 1) return true;
+    }
+    return false;
+  };
 
   const auth = useCallback(async () => {
     const session = await getAdminSession();
@@ -314,10 +329,10 @@ export default function AdminSmsPage() {
                 className="rounded-lg border bg-white px-3 py-2 text-sm disabled:opacity-50"
                 onClick={() => void resendAllZeroAmount()}
               >
-                {bulkResending ? 'Преизпращане…' : 'Преизпрати всички с 0,00 €'}
+                {bulkResending ? 'Преизпращане…' : 'Преизпрати грешни суми'}
               </button>
               <span className="text-xs text-gray-500">
-                Преизпраща SMS 1/2 с грешен „Дължима сума“ — генерира нов текст от поръчката и gateway изпращане.
+                Преизпраща SMS 1/2 с 0 € или грешно „Общо“ (напр. 5,07 € вместо НП + доставка).
               </span>
             </div>
             {historyFeedback ? (
@@ -339,7 +354,7 @@ export default function AdminSmsPage() {
                 <tbody>
                   {messages.map((m) => {
                     const body = String(m.rendered_body ?? '');
-                    const badAmount = looksLikeZeroAmountSms(body);
+                    const badAmount = looksLikeBadAmountSms(body);
                     const canResend =
                       m.econt_shipment_id &&
                       ['accepted', 'arrived_office', 'dwell_day_1', 'dwell_day_2', 'dwell_day_3'].includes(

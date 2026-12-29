@@ -61,6 +61,10 @@ export function SmsInOfficePanel({ refreshNonce = 0 }: { refreshNonce?: number }
   const [contactNote, setContactNote] = useState('');
   const [actionMsg, setActionMsg] = useState('');
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [pendingTracking, setPendingTracking] = useState<{
+    pendingCount?: number;
+    staleSample?: Array<Record<string, unknown>>;
+  } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -79,6 +83,7 @@ export function SmsInOfficePanel({ refreshNonce = 0 }: { refreshNonce?: number }
       setSummary(json.summary ?? {});
       setTotal(Number(json.total ?? 0));
       setLastSync(json.lastTrackingSyncAt ?? null);
+      setPendingTracking(json.pendingTracking ?? null);
     } else {
       setItems([]);
       setLoadError(json.error?.message ?? json.message ?? 'Неуспешно зареждане на пратките в офис.');
@@ -137,6 +142,23 @@ export function SmsInOfficePanel({ refreshNonce = 0 }: { refreshNonce?: number }
   return (
     <div>
       <SmsPipelineOpsBar onCompleted={() => void load()} />
+
+      {pendingTracking && (pendingTracking.pendingCount ?? 0) > 0 ? (
+        <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          <strong>{pendingTracking.pendingCount}</strong> етикета от последните 7 дни още{' '}
+          <strong>не са „в офис“</strong> в Modabox (само след Econt sync + „Пристигнала в офис“ влизат тук и получават SMS
+          2). Натисни <strong>Навакси tracking (30)</strong> няколко пъти, после „Синхронизация + изпращане“.
+          {(pendingTracking.staleSample ?? []).length > 0 ? (
+            <ul className="mt-1 max-h-24 overflow-auto text-xs font-mono">
+              {(pendingTracking.staleSample ?? []).map((r) => (
+                <li key={String(r.shipmentNumber)}>
+                  {String(r.shipmentNumber)} · {String(r.status)} · sync {fmtTime(r.lastSyncAt as string)}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <button
