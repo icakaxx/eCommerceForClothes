@@ -3,7 +3,13 @@ import 'server-only';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { syncShipmentsByIds } from '@/lib/econt/shipment-service';
 import { fetchPaymentReport, isCodReportRow } from '@/lib/econt/payments';
-import { SYNC_INTERVALS_MS, isPaymentReportDue, selectDueShipmentIds, type SyncCandidate } from '@/lib/econt/sync-policy';
+import {
+  SYNC_INTERVALS_MS,
+  TRACKING_SYNC_MAX_PER_RUN,
+  isPaymentReportDue,
+  selectDueShipmentIds,
+  type SyncCandidate,
+} from '@/lib/econt/sync-policy';
 import { sofiaDateKey } from '@/lib/econt/tracking-dashboard';
 import { getEcontRuntimeEnv } from '@/lib/econt/config';
 
@@ -138,9 +144,10 @@ export async function runTrackingSync(params: {
           collectedCod: row.collected_cod_amount === null || row.collected_cod_amount === undefined ? null : Number(row.collected_cod_amount),
           paidCod: row.paid_cod_amount === null || row.paid_cod_amount === undefined ? null : Number(row.paid_cod_amount),
         }));
+      const cap = Math.min(params.limit ?? TRACKING_SYNC_MAX_PER_RUN, TRACKING_SYNC_MAX_PER_RUN);
       ids = params.onlyDue
-        ? selectDueShipmentIds(candidates, now, params.limit ?? 40)
-        : candidates.map((row) => row.id).slice(0, params.limit ?? 40);
+        ? selectDueShipmentIds(candidates, now, cap)
+        : candidates.map((row) => row.id).slice(0, cap);
     }
 
     if (ids.length === 0) {

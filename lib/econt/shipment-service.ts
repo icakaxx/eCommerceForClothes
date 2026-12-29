@@ -614,7 +614,7 @@ export async function syncShipmentsByIds(
   shipmentIds: string[],
   options?: { runSmsEligibility?: boolean }
 ) {
-  const runSmsEligibility = options?.runSmsEligibility !== false;
+  const runSmsEligibility = options?.runSmsEligibility === true;
   const { data: shipments } = await supabaseAdmin
     .from('econt_shipments')
     .select('id, shipment_number, normalized_delivery_status, receiver_snapshot, order_id')
@@ -690,12 +690,12 @@ export async function syncShipmentsByIds(
         })
         .eq('id', shipment.id);
 
-      const events = Array.isArray(mapped.trackingEvents) ? mapped.trackingEvents as Array<Record<string, unknown>> : [];
-      for (const [idx, ev] of events.entries()) {
-        const when = parseEcontTimestamp(ev.time);
-        const key = String(ev.id ?? ev.time ?? idx);
-        await supabaseAdmin.from('econt_tracking_events').upsert(
-          {
+      const events = Array.isArray(mapped.trackingEvents) ? (mapped.trackingEvents as Array<Record<string, unknown>>) : [];
+      if (events.length > 0) {
+        const eventRows = events.map((ev, idx) => {
+          const when = parseEcontTimestamp(ev.time);
+          const key = String(ev.id ?? ev.time ?? idx);
+          return {
             shipment_id: shipment.id,
             source_event_key: key,
             event_time: when ? when.toISOString() : null,
@@ -704,9 +704,11 @@ export async function syncShipmentsByIds(
             city: String(ev.cityName ?? ev.city ?? ''),
             office: String(ev.officeName ?? ev.office ?? ''),
             original_payload: ev,
-          },
-          { onConflict: 'shipment_id,source_event_key' }
-        );
+          };
+        });
+        await supabaseAdmin
+          .from('econt_tracking_events')
+          .upsert(eventRows, { onConflict: 'shipment_id,source_event_key' });
       }
       const { refreshForwardDwellForShipment } = await import('@/lib/econt/forward-service');
       await refreshForwardDwellForShipment(shipment.id, { previousNormalized });

@@ -8,14 +8,13 @@ import { runTrackingSync } from '@/lib/econt/sync-service';
 import { runSmsWorker } from '@/lib/sms/worker';
 import { getEcontRuntimeEnv } from '@/lib/econt/config';
 
-/** Admin trigger: same as cron econt-sync (batch 12) then sms-worker. No CRON_SECRET in browser. */
+/** Admin trigger: due tracking sync then sms-worker. No CRON_SECRET in browser. */
 export async function POST(request: NextRequest) {
   return withAdminAuth(request, async (_admin, requestId) => {
     try {
       const tracking = await runTrackingSync({
         onlyDue: true,
-        limit: 12,
-        runSmsEligibility: true,
+        runSmsEligibility: false,
       });
       const worker = await runSmsWorker();
       return NextResponse.json({

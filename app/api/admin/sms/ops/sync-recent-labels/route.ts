@@ -13,7 +13,7 @@ export async function POST(request: NextRequest) {
     try {
       const result = await runTrackingSync({
         onlyDue: false,
-        limit: 24,
+        limit: 8,
         runSmsEligibility: true,
       });
       return NextResponse.json({

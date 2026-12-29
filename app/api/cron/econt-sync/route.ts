@@ -37,13 +37,16 @@ export async function GET(request: NextRequest) {
 
   try {
     // Keep batches small so the function finishes within Vercel time limits (cron runs every 5 min).
-    const result = await runTrackingSync({ onlyDue: true, limit: 20, runSmsEligibility: false });
-    const payment = await runDuePaymentSync();
-    const paymentNote = payment.skipped
-      ? ''
-      : payment.failed
-        ? ' Справката за изплащания не мина.'
-        : ` Справка за изплащания: ${payment.imported} от ${payment.totalRows}.`;
+    const result = await runTrackingSync({ onlyDue: true, runSmsEligibility: false });
+    let paymentNote = '';
+    if (!result.alreadyRunning && result.processed > 0) {
+      const payment = await runDuePaymentSync();
+      paymentNote = payment.skipped
+        ? ''
+        : payment.failed
+          ? ' Справката за изплащания не мина.'
+          : ` Справка за изплащания: ${payment.imported} от ${payment.totalRows}.`;
+    }
     return NextResponse.json({
       success: !result.alreadyRunning,
       alreadyRunning: result.alreadyRunning,
@@ -52,7 +55,7 @@ export async function GET(request: NextRequest) {
       processed: result.processed,
       successCount: result.success,
       failureCount: result.failure,
-      paymentReport: payment.skipped ? 'skipped' : payment.failed ? 'failed' : 'imported',
+      paymentReport: paymentNote ? 'imported' : 'skipped',
       message: `${result.message}${paymentNote}`,
     });
   } catch {

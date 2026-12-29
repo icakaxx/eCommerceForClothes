@@ -1,5 +1,8 @@
 /** Scheduling and office-wait rules. Pure functions — no Econt calls. */
 
+/** Keep each Vercel invocation under ~50s (DB + Econt + dwell refresh). */
+export const TRACKING_SYNC_MAX_PER_RUN = 8;
+
 export const SYNC_INTERVALS_MS = {
   active: 5 * 60 * 1000,
   deliveredIncomplete: 10 * 60 * 1000,

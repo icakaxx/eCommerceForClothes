@@ -58,7 +58,7 @@ export function SmsPipelineOpsBar({ onCompleted }: { onCompleted?: () => void })
     startElapsed();
     try {
       const headers = { ...(await adminAuthHeaders()), 'Content-Type': 'application/json' };
-      setPhase('1/2 — Econt tracking sync (до 12 пратки)…');
+      setPhase('1/2 — Econt tracking sync (до 8 пратки)…');
       const syncRes = await fetch('/api/admin/sms/ops/sync-tracking', { method: 'POST', headers });
       const syncJson = await readOpsResponse(syncRes);
       if (!syncJson.success && !syncJson.alreadyRunning) {
@@ -109,7 +109,7 @@ export function SmsPipelineOpsBar({ onCompleted }: { onCompleted?: () => void })
       let syncRes = await fetch('/api/admin/sms/ops/sync-tracking', {
         method: 'POST',
         headers,
-        body: JSON.stringify({ batchUpdate: true, limit: 24 }),
+        body: JSON.stringify({ batchUpdate: true }),
       });
       let syncJson = await readOpsResponse(syncRes);
       if (syncJson.alreadyRunning) {
@@ -118,7 +118,7 @@ export function SmsPipelineOpsBar({ onCompleted }: { onCompleted?: () => void })
         syncRes = await fetch('/api/admin/sms/ops/sync-tracking', {
           method: 'POST',
           headers,
-          body: JSON.stringify({ batchUpdate: true, limit: 24, forceUnlock: true }),
+          body: JSON.stringify({ batchUpdate: true, forceUnlock: true }),
         });
         syncJson = await readOpsResponse(syncRes);
       }
