@@ -12,6 +12,7 @@ import {
 import { getSmsSettings, ensureSmsTemplatesSeeded } from '@/lib/sms/settings';
 import { DEFAULT_TEMPLATE_BODIES } from '@/lib/sms/template-defaults';
 import type { SmsEventType } from '@/lib/sms/config';
+import { resolveShipmentPaymentAmounts } from '@/lib/sms/payment-amounts';
 
 export type ShipmentSmsContext = {
   shipmentId: string;
@@ -48,7 +49,8 @@ export async function loadShipmentSmsContext(shipmentId: string): Promise<Shipme
     .select(
       `id, order_id, shipment_number, normalized_delivery_status, receiver_snapshot,
        office_dwell_office_name, office_dwell_started_at, receiver_due_amount, sender_due_amount,
-       collected_cod_amount, ${shipmentOrderEmbed('orderid, total, econtoffice, customerid, order_items(quantity, products(name))')}` as '*'
+       collected_cod_amount, expected_cod_amount, computed_cod_amount, merchant_delivery_cost,
+       ${shipmentOrderEmbed('orderid, total, subtotal, deliverycost, discountamount, econtoffice, customerid, order_items(quantity, price, products(name))')}` as '*'
     )
     .eq('id', shipmentId)
     .maybeSingle();
@@ -72,12 +74,11 @@ export async function loadShipmentSmsContext(shipmentId: string): Promise<Shipme
     if (cust) customerName = `${cust.firstname ?? ''} ${cust.lastname ?? ''}`.trim() || customerName;
   }
 
-  const receiverDue = row.receiver_due_amount != null ? Number(row.receiver_due_amount) : null;
-  const senderDue = row.sender_due_amount != null ? Number(row.sender_due_amount) : null;
-  const cod = row.collected_cod_amount != null ? Number(row.collected_cod_amount) : receiverDue;
-  const shipping =
-    receiverDue != null && cod != null && receiverDue > cod ? receiverDue - cod : senderDue;
-  const receiverPaysShipping = (receiverDue ?? 0) > 0;
+  const pay = resolveShipmentPaymentAmounts({ shipment: row, order });
+  const cod = pay.codAmount;
+  const shipping = pay.shippingAmount;
+  const receiverDue = pay.totalDue;
+  const receiverPaysShipping = pay.receiverPaysShipping;
   const officeFromOrder = order?.econtoffice ? String(order.econtoffice) : null;
   const officeName =
     row.office_dwell_office_name ??
@@ -98,7 +99,7 @@ export async function loadShipmentSmsContext(shipmentId: string): Promise<Shipme
     productsLine: compactProductsFromOrder(order),
     codAmount: cod,
     shippingAmount: shipping,
-    totalDue: receiverDue,
+    totalDue: receiverDue ?? null,
     receiverPaysShipping,
     isOfficeDelivery,
   };

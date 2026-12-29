@@ -15,9 +15,28 @@ export type SyncCandidate = {
   id: string;
   normalizedStatus: string | null;
   lastSuccessfulSyncAt: string | null;
+  createdAt?: string | null;
   collectedCod: number | null;
   paidCod: number | null;
 };
+
+const YOUNG_LABEL_MS = 21 * 24 * 60 * 60 * 1000;
+
+function isYoungLabel(row: SyncCandidate, now: Date): boolean {
+  if (!row.createdAt) return false;
+  const created = new Date(row.createdAt).getTime();
+  if (Number.isNaN(created)) return false;
+  return now.getTime() - created <= YOUNG_LABEL_MS;
+}
+
+/** Labels often stay `unknown` until the next Econt poll — treat recent ones as high priority. */
+export function isStaleUnknownLabel(row: SyncCandidate, now: Date): boolean {
+  if (row.normalizedStatus !== 'unknown') return false;
+  if (!row.lastSuccessfulSyncAt) return isYoungLabel(row, now);
+  const last = new Date(row.lastSuccessfulSyncAt).getTime();
+  if (Number.isNaN(last)) return isYoungLabel(row, now);
+  return isYoungLabel(row, now) || now.getTime() - last >= 2 * 60 * 60 * 1000;
+}
 
 export function financialDataComplete(row: Pick<SyncCandidate, 'collectedCod' | 'paidCod'>): boolean {
   return row.collectedCod !== null && row.paidCod !== null;
@@ -31,6 +50,9 @@ export function syncIntervalMs(row: SyncCandidate): number {
     return SYNC_INTERVALS_MS.deliveredIncomplete;
   }
   if (row.normalizedStatus && ACTIVE.has(row.normalizedStatus)) {
+    return SYNC_INTERVALS_MS.active;
+  }
+  if (isStaleUnknownLabel(row, new Date())) {
     return SYNC_INTERVALS_MS.active;
   }
   return SYNC_INTERVALS_MS.deliveredIncomplete;
@@ -50,7 +72,9 @@ export function isPaymentReportDue(lastStartedAt: string | null, now: Date): boo
   return now.getTime() - last >= SYNC_INTERVALS_MS.paymentReport;
 }
 
-export function priorityRank(status: string | null): number {
+export function priorityRank(row: SyncCandidate, now: Date): number {
+  const status = row.normalizedStatus;
+  if (isStaleUnknownLabel(row, now)) return 0;
   if (status && ACTIVE.has(status) && status !== 'returning') return 0;
   if (status === 'returning') return 1;
   if (status === 'delivered') return 2;
@@ -60,7 +84,13 @@ export function priorityRank(status: string | null): number {
 export function selectDueShipmentIds(rows: SyncCandidate[], now: Date, limit = 40): string[] {
   return rows
     .filter((row) => isSyncDue(row, now))
-    .sort((a, b) => priorityRank(a.normalizedStatus) - priorityRank(b.normalizedStatus))
+    .sort((a, b) => {
+      const pr = priorityRank(a, now) - priorityRank(b, now);
+      if (pr !== 0) return pr;
+      const la = a.lastSuccessfulSyncAt ? new Date(a.lastSuccessfulSyncAt).getTime() : 0;
+      const lb = b.lastSuccessfulSyncAt ? new Date(b.lastSuccessfulSyncAt).getTime() : 0;
+      return la - lb;
+    })
     .slice(0, limit)
     .map((row) => row.id);
 }

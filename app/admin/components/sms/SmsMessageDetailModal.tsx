@@ -6,9 +6,11 @@ import { adminAuthHeaders } from '@/lib/admin-auth-headers';
 export function SmsMessageDetailModal({
   messageId,
   onClose,
+  onResend,
 }: {
   messageId: string | null;
   onClose: () => void;
+  onResend?: () => void | Promise<void>;
 }) {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<Record<string, unknown> | null>(null);
@@ -35,11 +37,22 @@ export function SmsMessageDetailModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog">
       <div className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-lg bg-white p-4 shadow-xl">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex items-center justify-between gap-2">
           <h3 className="text-lg font-semibold">Детайли за СМС</h3>
-          <button type="button" className="rounded border px-2 py-1 text-sm" onClick={onClose}>
-            Затвори
-          </button>
+          <div className="flex gap-2">
+            {onResend ? (
+              <button
+                type="button"
+                className="rounded border border-gray-900 px-2 py-1 text-sm"
+                onClick={() => void onResend()}
+              >
+                Преизпрати
+              </button>
+            ) : null}
+            <button type="button" className="rounded border px-2 py-1 text-sm" onClick={onClose}>
+              Затвори
+            </button>
+          </div>
         </div>
         {loading ? (
           <p className="text-sm text-gray-500">Зареждане…</p>

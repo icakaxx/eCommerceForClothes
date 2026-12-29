@@ -6,6 +6,8 @@ import { RefreshCw } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
 import { AdminPage, PageHeader } from '../components/layout';
 import { SmsInOfficePanel } from '../components/sms/SmsInOfficePanel';
+import { SmsPipelineOpsBar } from '../components/sms/SmsPipelineOpsBar';
+import { SmsMessageDetailModal } from '../components/sms/SmsMessageDetailModal';
 import { getAdminSession } from '@/lib/auth';
 import { adminAuthHeaders } from '@/lib/admin-auth-headers';
 
@@ -30,6 +32,18 @@ export default function AdminSmsPage() {
   const [settings, setSettings] = useState<Record<string, unknown> | null>(null);
   const [testResult, setTestResult] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
+  const [refreshFeedback, setRefreshFeedback] = useState<string | null>(null);
+  const [detailMessageId, setDetailMessageId] = useState<string | null>(null);
+  const [resendingId, setResendingId] = useState<string | null>(null);
+  const [bulkResending, setBulkResending] = useState(false);
+  const [historyFeedback, setHistoryFeedback] = useState<string | null>(null);
+
+  const looksLikeZeroAmountSms = (body: string) =>
+    /Дължима сума:\s*0,00\s*€/.test(body) ||
+    /Общо:\s*0,00\s*€/.test(body) ||
+    /Дължима сума:\s*\+ доставка/.test(body);
 
   const auth = useCallback(async () => {
     const session = await getAdminSession();
@@ -95,6 +109,67 @@ export default function AdminSmsPage() {
     await loadTemplates();
   };
 
+  const refreshVisibleData = useCallback(async () => {
+    setRefreshing(true);
+    setRefreshFeedback(null);
+    try {
+      const tasks: Promise<unknown>[] = [loadDashboard(), loadMessages()];
+      if (tab === 'templates') tasks.push(loadTemplates());
+      if (tab === 'settings') tasks.push(loadSettings());
+      await Promise.all(tasks);
+      if (tab === 'inOffice') setRefreshNonce((n) => n + 1);
+      setRefreshFeedback(`Обновено: ${new Date().toLocaleTimeString('bg-BG')}`);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [tab, loadDashboard, loadMessages, loadTemplates, loadSettings]);
+
+  const resendMessage = async (id: string) => {
+    setResendingId(id);
+    setHistoryFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/sms/messages/${id}/resend`, {
+        method: 'POST',
+        headers: await adminAuthHeaders(),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setHistoryFeedback(`Преизпратено (${id.slice(0, 8)}…). Нов запис: ${String(json.newMessageId ?? '').slice(0, 8)}…`);
+        await loadMessages();
+      } else {
+        setHistoryFeedback(json.message ?? json.error?.message ?? 'Грешка при преизпращане.');
+      }
+    } finally {
+      setResendingId(null);
+    }
+  };
+
+  const resendAllZeroAmount = async () => {
+    if (!window.confirm('Да се преизпратят ли всички изпратени SMS с „0,00 €“ в текста? Клиентите получават НОВ SMS.')) {
+      return;
+    }
+    setBulkResending(true);
+    setHistoryFeedback(null);
+    try {
+      const res = await fetch('/api/admin/sms/messages/resend-zero', {
+        method: 'POST',
+        headers: { ...(await adminAuthHeaders()), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ limit: 50 }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setHistoryFeedback(
+          `Готово: ${json.sent ?? 0} изпратени, ${json.failed ?? 0} грешки (от ${json.attempted ?? 0} кандидати).`
+        );
+        await loadMessages();
+      } else {
+        setHistoryFeedback(json.message ?? 'Групово преизпращане неуспешно.');
+      }
+    } finally {
+      setBulkResending(false);
+    }
+  };
+
   const sendTest = async (template: string, target: string) => {
     setTestResult('Изпращане…');
     const res = await fetch('/api/admin/sms/test', {
@@ -133,13 +208,19 @@ export default function AdminSmsPage() {
           title="СМСи"
           subtitle="Автоматични SMS известия, outbox и дневен отчет (SIM 2)."
           actions={
-            <button
-              type="button"
-              className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"
-              onClick={() => void Promise.all([loadDashboard(), loadMessages()])}
-            >
-              <RefreshCw className="h-4 w-4" /> Обнови
-            </button>
+            <div className="flex flex-col items-end gap-1">
+              <button
+                type="button"
+                disabled={refreshing}
+                className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm disabled:opacity-50"
+                onClick={() => void refreshVisibleData()}
+              >
+                <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Обнови
+              </button>
+              {refreshFeedback ? (
+                <span className="text-[11px] text-gray-500">{refreshFeedback}</span>
+              ) : null}
+            </div>
           }
         />
 
@@ -155,6 +236,17 @@ export default function AdminSmsPage() {
             </button>
           ))}
         </nav>
+
+        {tab === 'dashboard' ? (
+          <SmsPipelineOpsBar
+            onCompleted={() => {
+              void (async () => {
+                await Promise.all([loadDashboard(), loadMessages()]);
+                setRefreshNonce((n) => n + 1);
+              })();
+            }}
+          />
+        ) : null}
 
         {tab === 'dashboard' && dashboard ? (
           <div className="grid gap-4 md:grid-cols-3">
@@ -211,34 +303,97 @@ export default function AdminSmsPage() {
           </p>
         ) : null}
 
-        {tab === 'inOffice' ? <SmsInOfficePanel /> : null}
+        {tab === 'inOffice' ? <SmsInOfficePanel refreshNonce={refreshNonce} /> : null}
 
         {tab === 'history' ? (
-          <div className="overflow-x-auto rounded-lg border">
-            <table className="min-w-full text-sm">
-              <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500">
-                <tr>
-                  <th className="p-2">Кога</th>
-                  <th className="p-2">Тип</th>
-                  <th className="p-2">Телефон</th>
-                  <th className="p-2">Пратка</th>
-                  <th className="p-2">Статус</th>
-                  <th className="p-2">SIM</th>
-                </tr>
-              </thead>
-              <tbody>
-                {messages.map((m) => (
-                  <tr key={m.id} className="border-t">
-                    <td className="p-2">{new Date(m.created_at).toLocaleString('bg-BG')}</td>
-                    <td className="p-2">{m.event_type}</td>
-                    <td className="p-2">{m.phone_e164}</td>
-                    <td className="p-2">{m.shipment_number ?? '—'}</td>
-                    <td className="p-2">{m.status}</td>
-                    <td className="p-2">{m.configured_sim_number ?? 2}</td>
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={bulkResending}
+                className="rounded-lg border bg-white px-3 py-2 text-sm disabled:opacity-50"
+                onClick={() => void resendAllZeroAmount()}
+              >
+                {bulkResending ? 'Преизпращане…' : 'Преизпрати всички с 0,00 €'}
+              </button>
+              <span className="text-xs text-gray-500">
+                Преизпраща SMS 1/2 с грешен „Дължима сума“ — генерира нов текст от поръчката и gateway изпращане.
+              </span>
+            </div>
+            {historyFeedback ? (
+              <p className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-sm">{historyFeedback}</p>
+            ) : null}
+            <div className="overflow-x-auto rounded-lg border">
+              <table className="min-w-full text-sm">
+                <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500">
+                  <tr>
+                    <th className="p-2">Кога</th>
+                    <th className="p-2">Тип</th>
+                    <th className="p-2">Телефон</th>
+                    <th className="p-2">Пратка</th>
+                    <th className="p-2">Статус</th>
+                    <th className="p-2">SIM</th>
+                    <th className="p-2">Действия</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {messages.map((m) => {
+                    const body = String(m.rendered_body ?? '');
+                    const badAmount = looksLikeZeroAmountSms(body);
+                    const canResend =
+                      m.econt_shipment_id &&
+                      ['accepted', 'arrived_office', 'dwell_day_1', 'dwell_day_2', 'dwell_day_3'].includes(
+                        String(m.event_type)
+                      );
+                    return (
+                      <tr
+                        key={m.id}
+                        className={`border-t ${badAmount ? 'bg-amber-50/80' : ''}`}
+                      >
+                        <td className="p-2">{new Date(m.created_at).toLocaleString('bg-BG')}</td>
+                        <td className="p-2">{m.event_type}</td>
+                        <td className="p-2">{m.phone_e164}</td>
+                        <td className="p-2">{m.shipment_number ?? '—'}</td>
+                        <td className="p-2">{m.status}</td>
+                        <td className="p-2">{m.configured_sim_number ?? 2}</td>
+                        <td className="p-2">
+                          <div className="flex flex-wrap gap-1">
+                            <button
+                              type="button"
+                              className="rounded border px-2 py-0.5 text-xs"
+                              onClick={() => setDetailMessageId(String(m.id))}
+                            >
+                              Текст
+                            </button>
+                            {canResend ? (
+                              <button
+                                type="button"
+                                disabled={resendingId === m.id}
+                                className="rounded border border-gray-900 px-2 py-0.5 text-xs disabled:opacity-50"
+                                onClick={() => void resendMessage(String(m.id))}
+                              >
+                                {resendingId === m.id ? '…' : 'Преизпрати'}
+                              </button>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <SmsMessageDetailModal
+              messageId={detailMessageId}
+              onClose={() => setDetailMessageId(null)}
+              onResend={
+                detailMessageId
+                  ? async () => {
+                      await resendMessage(detailMessageId);
+                    }
+                  : undefined
+              }
+            />
           </div>
         ) : null}
 

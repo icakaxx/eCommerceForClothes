@@ -92,15 +92,19 @@ export async function runTrackingSync(params: {
     if (params.onlyDue || ids.length === 0) {
       const { data } = await supabaseAdmin
         .from('econt_shipments')
-        .select('id, normalized_delivery_status, last_sync_at, collected_cod_amount, paid_cod_amount, shipment_number')
+        .select(
+          'id, normalized_delivery_status, last_sync_at, created_at, collected_cod_amount, paid_cod_amount, shipment_number'
+        )
         .not('shipment_number', 'is', null)
-        .limit(500);
+        .order('last_sync_at', { ascending: true, nullsFirst: true })
+        .limit(700);
       const candidates: SyncCandidate[] = (data ?? [])
         .filter((row) => !ids.length || ids.includes(row.id))
         .map((row) => ({
           id: row.id,
           normalizedStatus: row.normalized_delivery_status,
           lastSuccessfulSyncAt: row.last_sync_at,
+          createdAt: row.created_at,
           collectedCod: row.collected_cod_amount === null || row.collected_cod_amount === undefined ? null : Number(row.collected_cod_amount),
           paidCod: row.paid_cod_amount === null || row.paid_cod_amount === undefined ? null : Number(row.paid_cod_amount),
         }));

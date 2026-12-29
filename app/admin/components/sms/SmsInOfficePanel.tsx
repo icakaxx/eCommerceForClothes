@@ -9,6 +9,7 @@ import { STATUS_LABELS_BG } from '@/lib/econt/status-mapper';
 import { formatEur } from '@/lib/econt/money';
 import { SmsMilestoneStrip } from './SmsMilestoneStrip';
 import { SmsMessageDetailModal } from './SmsMessageDetailModal';
+import { SmsPipelineOpsBar } from './SmsPipelineOpsBar';
 
 type Filter =
   | 'all'
@@ -44,7 +45,7 @@ const CONTACT_OUTCOME_BG: Record<string, string> = {
   other: 'Друго',
 };
 
-export function SmsInOfficePanel() {
+export function SmsInOfficePanel({ refreshNonce = 0 }: { refreshNonce?: number }) {
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<any[]>([]);
   const [incompleteShipments, setIncompleteShipments] = useState<any[]>([]);
@@ -87,7 +88,7 @@ export function SmsInOfficePanel() {
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, refreshNonce]);
 
   const logContact = async (shipmentId: string) => {
     await fetch(`/api/admin/econt/forward/shipments/${shipmentId}/contacts`, {
@@ -135,6 +136,8 @@ export function SmsInOfficePanel() {
 
   return (
     <div>
+      <SmsPipelineOpsBar onCompleted={() => void load()} />
+
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <button
           type="button"
