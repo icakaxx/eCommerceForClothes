@@ -147,7 +147,7 @@ export function SmsInOfficePanel({ refreshNonce = 0 }: { refreshNonce?: number }
         <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
           <strong>{pendingTracking.pendingCount}</strong> етикета от последните 7 дни още{' '}
           <strong>не са „в офис“</strong> в Modabox (само след Econt sync + „Пристигнала в офис“ влизат тук и получават SMS
-          2). Натисни <strong>Навакси tracking (30)</strong> няколко пъти, после „Синхронизация + изпращане“.
+          2). Натисни <strong>Tracking update</strong> няколко пъти, после „Синхронизация + изпращане“.
           {(pendingTracking.staleSample ?? []).length > 0 ? (
             <ul className="mt-1 max-h-24 overflow-auto text-xs font-mono">
               {(pendingTracking.staleSample ?? []).map((r) => (

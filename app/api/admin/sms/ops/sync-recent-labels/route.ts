@@ -7,20 +7,13 @@ import { withAdminAuth, structuredAdminErrorResponse } from '@/lib/admin-api-aut
 import { runTrackingSync } from '@/lib/econt/sync-service';
 import { getEcontRuntimeEnv } from '@/lib/econt/config';
 
-/** Force-refresh recent labels (not only “due”) so 28.12 batches catch up faster. */
+/** Legacy alias — prefer POST /sync-tracking with { batchUpdate: true }. */
 export async function POST(request: NextRequest) {
   return withAdminAuth(request, async (_admin, requestId) => {
     try {
-      let limit = 30;
-      try {
-        const body = await request.json();
-        if (typeof body?.limit === 'number') limit = Math.min(body.limit, 40);
-      } catch {
-        /* empty */
-      }
       const result = await runTrackingSync({
         onlyDue: false,
-        limit,
+        limit: 24,
         runSmsEligibility: true,
       });
       return NextResponse.json({

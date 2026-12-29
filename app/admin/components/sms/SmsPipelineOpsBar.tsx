@@ -11,7 +11,22 @@ type OpsResult = {
   pipeline?: Record<string, unknown>;
   settings?: Record<string, unknown>;
   error?: { message?: string };
+  message?: string;
 };
+
+async function readOpsResponse(res: Response): Promise<OpsResult & Record<string, unknown>> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as OpsResult & Record<string, unknown>;
+  } catch {
+    const snippet = text.replace(/\s+/g, ' ').trim().slice(0, 160);
+    throw new Error(
+      res.ok
+        ? 'Сървърът върна неочакван отговор (не JSON). Маршрутът може да липсва или да е timeout — обновете deployment.'
+        : `HTTP ${res.status}: ${snippet || 'няма тяло'}`
+    );
+  }
+}
 
 export function SmsPipelineOpsBar({ onCompleted }: { onCompleted?: () => void }) {
   const [running, setRunning] = useState(false);
@@ -45,29 +60,22 @@ export function SmsPipelineOpsBar({ onCompleted }: { onCompleted?: () => void })
       const headers = { ...(await adminAuthHeaders()), 'Content-Type': 'application/json' };
       setPhase('1/2 — Econt tracking sync (до 12 пратки)…');
       const syncRes = await fetch('/api/admin/sms/ops/sync-tracking', { method: 'POST', headers });
-      const syncJson = (await syncRes.json()) as OpsResult & {
-        processed?: number;
-        successCount?: number;
-        failureCount?: number;
-        alreadyRunning?: boolean;
-        message?: string;
-      };
+      const syncJson = await readOpsResponse(syncRes);
       if (!syncJson.success && !syncJson.alreadyRunning) {
-        setErrorText(syncJson.error?.message ?? 'Econt sync неуспешен.');
+        setErrorText(
+          (syncJson.error as { message?: string } | undefined)?.message ?? String(syncJson.message ?? 'Econt sync неуспешен.')
+        );
         return;
       }
 
       setPhase('2/2 — SMS worker (опашка + изпращане)…');
       await new Promise((r) => setTimeout(r, 3000));
       const workerRes = await fetch('/api/admin/sms/ops/run-worker', { method: 'POST', headers });
-      const w = (await workerRes.json()) as OpsResult & {
-        eligibilityScanned?: number;
-        sent?: number;
-        claimed?: number;
-        deferred?: number;
-      };
+      const w = await readOpsResponse(workerRes);
       if (!w.success) {
-        setErrorText(w.error?.message ?? 'SMS worker неуспешен.');
+        setErrorText(
+          (w.error as { message?: string } | undefined)?.message ?? String(w.message ?? 'SMS worker неуспешен.')
+        );
         return;
       }
 
@@ -95,27 +103,23 @@ export function SmsPipelineOpsBar({ onCompleted }: { onCompleted?: () => void })
     setResultText(null);
     setErrorText(null);
     startElapsed();
-    setPhase('Tracking sync (30 най-стари етикета)…');
+    setPhase('Tracking update…');
     try {
       const headers = { ...(await adminAuthHeaders()), 'Content-Type': 'application/json' };
-      const syncRes = await fetch('/api/admin/sms/ops/sync-recent-labels', {
+      const syncRes = await fetch('/api/admin/sms/ops/sync-tracking', {
         method: 'POST',
         headers,
-        body: JSON.stringify({ limit: 30 }),
+        body: JSON.stringify({ batchUpdate: true, limit: 24 }),
       });
-      const syncJson = (await syncRes.json()) as OpsResult & {
-        processed?: number;
-        successCount?: number;
-        failureCount?: number;
-        alreadyRunning?: boolean;
-        message?: string;
-      };
+      const syncJson = await readOpsResponse(syncRes);
       if (!syncJson.success && !syncJson.alreadyRunning) {
-        setErrorText(syncJson.error?.message ?? 'Sync неуспешен.');
+        setErrorText(
+          (syncJson.error as { message?: string } | undefined)?.message ?? String(syncJson.message ?? 'Sync неуспешен.')
+        );
         return;
       }
       setResultText(
-        `Наваксан tracking: обработени ${syncJson.processed ?? 0}, успешни ${syncJson.successCount ?? 0}, грешки ${syncJson.failureCount ?? 0}. ${
+        `Tracking update: обработени ${syncJson.processed ?? 0}, успешни ${syncJson.successCount ?? 0}, грешки ${syncJson.failureCount ?? 0}. ${
           syncJson.message ?? ''
         }`
       );
@@ -137,7 +141,7 @@ export function SmsPipelineOpsBar({ onCompleted }: { onCompleted?: () => void })
     startElapsed();
     try {
       const res = await fetch('/api/admin/sms/ops/status', { headers: await adminAuthHeaders() });
-      const json = (await res.json()) as OpsResult;
+      const json = await readOpsResponse(res);
       if (!json.success) {
         setErrorText(json.error?.message ?? 'Неуспешна проверка.');
         return;
@@ -194,12 +198,12 @@ export function SmsPipelineOpsBar({ onCompleted }: { onCompleted?: () => void })
           className="inline-flex items-center gap-2 rounded-lg border border-amber-600 bg-amber-50 px-3 py-2 text-sm disabled:opacity-50"
           onClick={() => void syncRecentLabels()}
         >
-          {running && phase?.includes('30') ? (
+          {running && phase?.includes('Tracking update') ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
             <Play className="h-4 w-4" />
           )}
-          Навакси tracking (30)
+          Tracking update
         </button>
         {running ? (
           <span className="text-xs font-medium text-amber-800">

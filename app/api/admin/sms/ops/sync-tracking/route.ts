@@ -10,9 +10,21 @@ import { getEcontRuntimeEnv } from '@/lib/econt/config';
 export async function POST(request: NextRequest) {
   return withAdminAuth(request, async (_admin, requestId) => {
     try {
+      let batchUpdate = false;
+      let limit = 24;
+      try {
+        const body = await request.json();
+        if (body?.batchUpdate === true || body?.mode === 'batch') batchUpdate = true;
+        if (typeof body?.limit === 'number') {
+          limit = Math.min(Math.max(1, body.limit), batchUpdate ? 30 : 24);
+        }
+      } catch {
+        /* empty body — default due sync */
+      }
+
       const result = await runTrackingSync({
-        onlyDue: true,
-        limit: 24,
+        onlyDue: !batchUpdate,
+        limit: batchUpdate ? Math.min(limit, 24) : limit,
         runSmsEligibility: true,
       });
       return NextResponse.json({
