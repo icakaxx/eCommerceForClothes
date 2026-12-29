@@ -43,17 +43,17 @@ function compactProductsFromOrder(order: Record<string, unknown> | null): string
 }
 
 export async function loadShipmentSmsContext(shipmentId: string): Promise<ShipmentSmsContext | null> {
-  const { data: row } = await supabaseAdmin
+  const { data: row, error } = await supabaseAdmin
     .from('econt_shipments')
     .select(
       `id, order_id, shipment_number, normalized_delivery_status, receiver_snapshot,
        office_dwell_office_name, office_dwell_started_at, receiver_due_amount, sender_due_amount,
-       collected_cod_amount, ${shipmentOrderEmbed('orderid, totalprice, econtoffice, customerid, order_items(quantity, products(name))')}` as '*'
+       collected_cod_amount, ${shipmentOrderEmbed('orderid, total, econtoffice, customerid, order_items(quantity, products(name))')}` as '*'
     )
     .eq('id', shipmentId)
     .maybeSingle();
 
-  if (!row) return null;
+  if (error || !row) return null;
   const order = (row.orders ?? null) as Record<string, unknown> | null;
   const snap = (row.receiver_snapshot ?? {}) as Record<string, unknown>;
   const phones = snap.phones;
@@ -65,10 +65,10 @@ export async function loadShipmentSmsContext(shipmentId: string): Promise<Shipme
   if (order?.customerid) {
     const { data: cust } = await supabaseAdmin
       .from('customers')
-      .select('firstname, lastname, phone')
+      .select('firstname, lastname, telephone')
       .eq('customerid', order.customerid)
       .maybeSingle();
-    if (cust?.phone) phoneRaw = cust.phone;
+    if (cust?.telephone) phoneRaw = cust.telephone;
     if (cust) customerName = `${cust.firstname ?? ''} ${cust.lastname ?? ''}`.trim() || customerName;
   }
 
