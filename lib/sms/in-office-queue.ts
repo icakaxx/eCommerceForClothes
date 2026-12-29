@@ -20,7 +20,7 @@ import { formatOrderItemForAdmin } from '@/lib/admin/format-order-lines';
 
 const ORDER_JOIN = `orderid, status, createdat, deliverytype, econtoffice, total,
   customers(firstname, lastname, telephone, email, city),
-  order_items(productvariantid, productid, quantity, price, selected_size, products(name))`;
+  order_items(productvariantid, productid, quantity, price, products(name))`;
 
 export type InOfficeBucket = 'day0' | 'day1' | 'day2' | 'day3' | 'over3' | 'incomplete';
 

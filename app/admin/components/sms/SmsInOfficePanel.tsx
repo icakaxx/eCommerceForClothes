@@ -59,9 +59,11 @@ export function SmsInOfficePanel() {
   const [contactOutcome, setContactOutcome] = useState('no_answer');
   const [contactNote, setContactNote] = useState('');
   const [actionMsg, setActionMsg] = useState('');
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     const params = new URLSearchParams({
       page: String(page),
       pageSize: '20',
@@ -76,6 +78,9 @@ export function SmsInOfficePanel() {
       setSummary(json.summary ?? {});
       setTotal(Number(json.total ?? 0));
       setLastSync(json.lastTrackingSyncAt ?? null);
+    } else {
+      setItems([]);
+      setLoadError(json.error?.message ?? json.message ?? 'Неуспешно зареждане на пратките в офис.');
     }
     setLoading(false);
   }, [page, filter, search]);
@@ -146,6 +151,9 @@ export function SmsInOfficePanel() {
         </span>
       </div>
 
+      {loadError ? (
+        <p className="mb-3 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{loadError}</p>
+      ) : null}
       {actionMsg ? <p className="mb-3 text-sm text-green-800">{actionMsg}</p> : null}
 
       <div className="mb-6 grid gap-2 sm:grid-cols-3 lg:grid-cols-5">

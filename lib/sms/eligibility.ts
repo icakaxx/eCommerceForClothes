@@ -148,6 +148,66 @@ export async function evaluateSmsEligibilityForShipment(
   }
 }
 
+const ACTIVE_STATUSES = [
+  'prepared',
+  'accepted',
+  'in_transit',
+  'in_office',
+  'out_for_delivery',
+  'returning',
+] as const;
+
+/** Bounded eligibility scan (in_office first). Avoids full-table scans that time out on Vercel. */
+export async function runSmsEligibilityScan(maxShipments = 50, now = new Date()): Promise<number> {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+
+  const pushIds = (rows: Array<{ id: string }> | null | undefined) => {
+    for (const row of rows ?? []) {
+      const id = String(row.id);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      ids.push(id);
+      if (ids.length >= maxShipments) return;
+    }
+  };
+
+  const { data: inOffice } = await supabaseAdmin
+    .from('econt_shipments')
+    .select('id')
+    .eq('normalized_delivery_status', 'in_office')
+    .not('shipment_number', 'is', null)
+    .order('office_dwell_started_at', { ascending: false, nullsFirst: false });
+  pushIds(inOffice as Array<{ id: string }> | null);
+
+  if (ids.length < maxShipments) {
+    const since = new Date(now);
+    since.setDate(since.getDate() - 14);
+    const { data: recent } = await supabaseAdmin
+      .from('econt_shipments')
+      .select('id')
+      .in('normalized_delivery_status', [...ACTIVE_STATUSES])
+      .neq('normalized_delivery_status', 'in_office')
+      .not('shipment_number', 'is', null)
+      .gte('last_sync_at', since.toISOString())
+      .order('last_sync_at', { ascending: false })
+      .limit(maxShipments - ids.length);
+    pushIds(recent as Array<{ id: string }> | null);
+  }
+
+  let processed = 0;
+  for (const id of ids.slice(0, maxShipments)) {
+    try {
+      await evaluateSmsEligibilityForShipment(id, now);
+      processed += 1;
+    } catch {
+      /* per-shipment */
+    }
+  }
+  return processed;
+}
+
+/** @deprecated Prefer runSmsEligibilityScan — iterates every AWB row in DB. */
 export async function iterateActiveShipmentIds(
   handler: (shipmentId: string) => Promise<void>
 ): Promise<number> {

@@ -6,7 +6,7 @@ import { gatewayGetMessage, gatewaySendMessage } from '@/lib/sms/gateway';
 import { getSmsSettings, countSmsSentTodayLocal } from '@/lib/sms/settings';
 import { smsGatewayConfig } from '@/lib/sms/config';
 import { sofiaLocalTime, isWithinSendWindow } from '@/lib/sms/business-calendar';
-import { evaluateSmsEligibilityForShipment, iterateActiveShipmentIds } from '@/lib/sms/eligibility';
+import { runSmsEligibilityScan } from '@/lib/sms/eligibility';
 import { isAutomaticSmsPipelineActive, isSmsEnvKillSwitchOff } from '@/lib/sms/pipeline';
 import {
   refreshShipmentsForMessages,
@@ -55,21 +55,16 @@ export async function runSmsWorker(): Promise<{
   const settings = await getSmsSettings();
   const pipelineActive = isAutomaticSmsPipelineActive(settings);
 
-  let eligibilityScanned = 0;
-  if (pipelineActive) {
-    eligibilityScanned = await iterateActiveShipmentIds(async (id) => {
-      try {
-        await evaluateSmsEligibilityForShipment(id);
-      } catch {
-        /* per-shipment */
-      }
-    });
-  }
-
   const canSend =
     pipelineActive && !isSmsEnvKillSwitchOff() && isWithinSendWindow(settings.send_window_start, settings.send_window_end);
 
+  let eligibilityScanned = 0;
+  let claimed: Awaited<ReturnType<typeof claimDueMessages>> = [];
+
   if (!canSend) {
+    if (pipelineActive) {
+      eligibilityScanned = await runSmsEligibilityScan(40);
+    }
     return {
       pipelineActive,
       eligibilityScanned,
@@ -84,6 +79,9 @@ export async function runSmsWorker(): Promise<{
   const { dateKey } = sofiaLocalTime();
   const sentToday = await countSmsSentTodayLocal(dateKey);
   if (sentToday >= settings.daily_sms_limit) {
+    if (pipelineActive) {
+      eligibilityScanned = await runSmsEligibilityScan(40);
+    }
     return {
       pipelineActive,
       eligibilityScanned,
@@ -95,7 +93,7 @@ export async function runSmsWorker(): Promise<{
     };
   }
 
-  const claimed = await claimDueMessages(20);
+  claimed = await claimDueMessages(20);
   const shipmentIds = [
     ...new Set(
       claimed
@@ -227,6 +225,10 @@ export async function runSmsWorker(): Promise<{
         .eq('id', row.id);
       await recordStatus(String(row.id), 'poll', poll.state, {});
     }
+  }
+
+  if (pipelineActive) {
+    eligibilityScanned = await runSmsEligibilityScan(40);
   }
 
   return {
