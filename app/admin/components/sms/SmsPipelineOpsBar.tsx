@@ -106,13 +106,27 @@ export function SmsPipelineOpsBar({ onCompleted }: { onCompleted?: () => void })
     setPhase('Tracking update…');
     try {
       const headers = { ...(await adminAuthHeaders()), 'Content-Type': 'application/json' };
-      const syncRes = await fetch('/api/admin/sms/ops/sync-tracking', {
+      let syncRes = await fetch('/api/admin/sms/ops/sync-tracking', {
         method: 'POST',
         headers,
         body: JSON.stringify({ batchUpdate: true, limit: 24 }),
       });
-      const syncJson = await readOpsResponse(syncRes);
-      if (!syncJson.success && !syncJson.alreadyRunning) {
+      let syncJson = await readOpsResponse(syncRes);
+      if (syncJson.alreadyRunning) {
+        setPhase('Tracking update (повторен опит…)…');
+        await new Promise((r) => setTimeout(r, 2500));
+        syncRes = await fetch('/api/admin/sms/ops/sync-tracking', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ batchUpdate: true, limit: 24, forceUnlock: true }),
+        });
+        syncJson = await readOpsResponse(syncRes);
+      }
+      if (syncJson.alreadyRunning) {
+        setErrorText(String(syncJson.message ?? 'Sync все още е зает. Изчакайте 1–2 мин и опитайте пак.'));
+        return;
+      }
+      if (!syncJson.success) {
         setErrorText(
           (syncJson.error as { message?: string } | undefined)?.message ?? String(syncJson.message ?? 'Sync неуспешен.')
         );

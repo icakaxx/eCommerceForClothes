@@ -12,9 +12,11 @@ export async function POST(request: NextRequest) {
     try {
       let batchUpdate = false;
       let limit = 24;
+      let forceUnlock = false;
       try {
         const body = await request.json();
         if (body?.batchUpdate === true || body?.mode === 'batch') batchUpdate = true;
+        if (body?.forceUnlock === true) forceUnlock = true;
         if (typeof body?.limit === 'number') {
           limit = Math.min(Math.max(1, body.limit), batchUpdate ? 30 : 24);
         }
@@ -25,7 +27,8 @@ export async function POST(request: NextRequest) {
       const result = await runTrackingSync({
         onlyDue: !batchUpdate,
         limit: batchUpdate ? Math.min(limit, 24) : limit,
-        runSmsEligibility: true,
+        runSmsEligibility: batchUpdate ? false : true,
+        forceUnlock,
       });
       return NextResponse.json({
         success: !result.alreadyRunning,

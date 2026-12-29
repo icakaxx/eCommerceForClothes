@@ -18,8 +18,15 @@ export type SyncRunResult = {
   message: string;
 };
 
-async function expireStaleLocks(syncType: 'tracking' | 'payment_report', now: Date) {
-  const cutoff = new Date(now.getTime() - SYNC_INTERVALS_MS.lockLease).toISOString();
+/** Vercel cron routes max ~60s; locks older than this are almost certainly zombie rows. */
+const TRACKING_LOCK_MAX_MS = Math.max(SYNC_INTERVALS_MS.lockLease, 90_000);
+
+async function expireStaleLocks(
+  syncType: 'tracking' | 'payment_report',
+  now: Date,
+  maxAgeMs = SYNC_INTERVALS_MS.lockLease
+) {
+  const cutoff = new Date(now.getTime() - maxAgeMs).toISOString();
   await supabaseAdmin
     .from('econt_sync_runs')
     .update({
@@ -32,15 +39,33 @@ async function expireStaleLocks(syncType: 'tracking' | 'payment_report', now: Da
     .lt('started_at', cutoff);
 }
 
-async function acquireLock(now: Date): Promise<{ id: string } | null> {
-  await expireStaleLocks('tracking', now);
+async function acquireLock(now: Date, opts?: { force?: boolean }): Promise<{ id: string } | null> {
+  await expireStaleLocks('tracking', now, TRACKING_LOCK_MAX_MS);
+  if (opts?.force) {
+    await expireStaleLocks('tracking', now, 0);
+  }
   const { data: running } = await supabaseAdmin
     .from('econt_sync_runs')
     .select('id, started_at')
     .eq('sync_type', 'tracking')
     .eq('status', 'running')
     .limit(1);
-  if (running && running.length > 0) return null;
+  if (running && running.length > 0) {
+    const started = running[0].started_at ? new Date(String(running[0].started_at)).getTime() : 0;
+    if (started && now.getTime() - started > TRACKING_LOCK_MAX_MS) {
+      await supabaseAdmin
+        .from('econt_sync_runs')
+        .update({
+          status: 'expired',
+          completed_at: now.toISOString(),
+          error_summary: 'Stale running lock cleared',
+        })
+        .eq('id', running[0].id)
+        .eq('status', 'running');
+    } else {
+      return null;
+    }
+  }
 
   const { data, error } = await supabaseAdmin
     .from('econt_sync_runs')
@@ -61,9 +86,14 @@ export async function runTrackingSync(params: {
   limit?: number;
   /** SMS eligibility runs on sms-worker cron; off by default for tracking sync. */
   runSmsEligibility?: boolean;
+  /** Admin: clear stuck `running` row and retry once. */
+  forceUnlock?: boolean;
 }): Promise<SyncRunResult> {
   const now = new Date();
-  const lock = await acquireLock(now);
+  let lock = await acquireLock(now, { force: params.forceUnlock });
+  if (!lock && params.forceUnlock) {
+    lock = await acquireLock(now, { force: true });
+  }
   if (!lock) {
     const { data: active } = await supabaseAdmin
       .from('econt_sync_runs')
@@ -82,8 +112,8 @@ export async function runTrackingSync(params: {
       failure: 0,
       unchanged: 0,
       message: runningSince
-        ? `Синхронизацията вече се изпълнява (от ${runningSince}). Опитайте отново след около минута.`
-        : 'Синхронизацията вече се изпълнява. Данните ще се обновят след приключването ѝ.',
+        ? `Друг tracking sync е активен (от ${runningSince}). Изчакайте ~90 сек. или натиснете отново — заседнал lock се чисти автоматично.`
+        : 'Друг tracking sync е активен. Опитайте отново след около минута.',
     };
   }
 
