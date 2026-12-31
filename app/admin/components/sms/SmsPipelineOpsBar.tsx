@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2, Play, Stethoscope } from 'lucide-react';
+import { Loader2, Play, RotateCcw, Stethoscope } from 'lucide-react';
 import { adminAuthHeaders } from '@/lib/admin-auth-headers';
 
 type OpsResult = {
@@ -28,7 +28,14 @@ async function readOpsResponse(res: Response): Promise<OpsResult & Record<string
   }
 }
 
-export function SmsPipelineOpsBar({ onCompleted }: { onCompleted?: () => void }) {
+export function SmsPipelineOpsBar({
+  onCompleted,
+  showResendFailed24h = false,
+}: {
+  onCompleted?: () => void;
+  /** Табло: преизпрати failed SMS за последните 24 ч */
+  showResendFailed24h?: boolean;
+}) {
   const [running, setRunning] = useState(false);
   const [phase, setPhase] = useState<string | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -147,6 +154,54 @@ export function SmsPipelineOpsBar({ onCompleted }: { onCompleted?: () => void })
     }
   };
 
+  const resendFailed24h = async () => {
+    setRunning(true);
+    setResultText(null);
+    setErrorText(null);
+    startElapsed();
+    setPhase('Проверка failed SMS (24 ч)…');
+    try {
+      const headers = { ...(await adminAuthHeaders()), 'Content-Type': 'application/json' };
+      const previewRes = await fetch('/api/admin/sms/messages/resend-failed-recent?hours=24', {
+        headers: await adminAuthHeaders(),
+      });
+      const preview = await readOpsResponse(previewRes);
+      const count = Number(preview.count ?? 0);
+      if (count === 0) {
+        setResultText('Няма failed SMS с пратка през последните 24 часа.');
+        return;
+      }
+      setPhase(`Преизпращане (до 12 от ${count})…`);
+      const postRes = await fetch('/api/admin/sms/messages/resend-failed-recent', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ hours: 24, limit: 12 }),
+      });
+      const result = await readOpsResponse(postRes);
+      if (!result.success) {
+        setErrorText(String(result.message ?? 'Неуспешно преизпращане.'));
+        return;
+      }
+      setResultText(
+        [
+          `Failed (24 ч): намерени ${result.found ?? count}, опит ${result.attempted ?? 0}, изпратени ${result.sent ?? 0}, грешки ${result.failed ?? 0}.`,
+          (result.errors as string[] | undefined)?.length
+            ? `Детайли: ${(result.errors as string[]).slice(0, 3).join('; ')}`
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
+      );
+      onCompleted?.();
+    } catch (e) {
+      setErrorText(e instanceof Error ? e.message : 'Мрежова грешка.');
+    } finally {
+      clearTimer();
+      setPhase(null);
+      setRunning(false);
+    }
+  };
+
   const checkStatus = async () => {
     setRunning(true);
     setResultText(null);
@@ -219,6 +274,21 @@ export function SmsPipelineOpsBar({ onCompleted }: { onCompleted?: () => void })
           )}
           Tracking update
         </button>
+        {showResendFailed24h ? (
+          <button
+            type="button"
+            disabled={running}
+            className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900 disabled:opacity-50"
+            onClick={() => void resendFailed24h()}
+          >
+            {running && (phase?.includes('failed') || phase?.includes('Преизпращане')) ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <RotateCcw className="h-4 w-4" />
+            )}
+            Failed 24ч → преизпрати
+          </button>
+        ) : null}
         {running ? (
           <span className="text-xs font-medium text-amber-800">
             {phase} <span className="tabular-nums">({elapsedSec} с)</span>

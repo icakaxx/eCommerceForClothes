@@ -254,6 +254,7 @@ export default function AdminSmsPage() {
 
         {tab === 'dashboard' ? (
           <SmsPipelineOpsBar
+            showResendFailed24h
             onCompleted={() => {
               void (async () => {
                 await Promise.all([loadDashboard(), loadMessages()]);

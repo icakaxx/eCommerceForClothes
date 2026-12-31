@@ -153,3 +153,82 @@ export async function resendZeroAmountMessages(params: {
 
   return { ok: true, attempted: candidates.length, sent, failed, errors };
 }
+
+export async function listFailedMessagesInWindow(params: { hours?: number; limit?: number }): Promise<{
+  hours: number;
+  count: number;
+  items: Array<{
+    id: string;
+    eventType: string;
+    phone: string;
+    shipmentNumber: string | null;
+    providerError: string | null;
+    createdAt: string;
+  }>;
+}> {
+  const hours = Math.min(Math.max(params.hours ?? 24, 1), 168);
+  const limit = Math.min(params.limit ?? 50, 100);
+  const since = new Date(Date.now() - hours * 3_600_000).toISOString();
+
+  const { data: rows } = await supabaseAdmin
+    .from('sms_messages')
+    .select('id, event_type, phone_e164, shipment_number, provider_error, created_at')
+    .eq('status', 'failed')
+    .gte('created_at', since)
+    .not('econt_shipment_id', 'is', null)
+    .in('event_type', [...RESENDABLE])
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  return {
+    hours,
+    count: rows?.length ?? 0,
+    items: (rows ?? []).map((r) => ({
+      id: String(r.id),
+      eventType: String(r.event_type),
+      phone: String(r.phone_e164),
+      shipmentNumber: r.shipment_number ? String(r.shipment_number) : null,
+      providerError: r.provider_error ? String(r.provider_error) : null,
+      createdAt: String(r.created_at),
+    })),
+  };
+}
+
+export async function resendFailedMessagesInWindow(params: {
+  hours?: number;
+  limit?: number;
+}): Promise<{
+  hours: number;
+  found: number;
+  attempted: number;
+  sent: number;
+  failed: number;
+  errors: string[];
+}> {
+  const hours = Math.min(Math.max(params.hours ?? 24, 1), 168);
+  const limit = Math.min(params.limit ?? 12, 15);
+  const preview = await listFailedMessagesInWindow({ hours, limit });
+  const candidates = preview.items.slice(0, limit);
+
+  let sent = 0;
+  let failed = 0;
+  const errors: string[] = [];
+
+  for (const row of candidates) {
+    const result = await resendSmsMessageById(row.id);
+    if (result.ok) sent += 1;
+    else {
+      failed += 1;
+      errors.push(`${row.shipmentNumber ?? row.id}: ${result.error ?? 'unknown'}`);
+    }
+  }
+
+  return {
+    hours,
+    found: preview.count,
+    attempted: candidates.length,
+    sent,
+    failed,
+    errors,
+  };
+}

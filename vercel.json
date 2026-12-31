@@ -23,6 +23,9 @@
     },
     "app/api/admin/sms/ops/sync-recent-labels/route.ts": {
       "maxDuration": 60
+    },
+    "app/api/admin/sms/messages/resend-failed-recent/route.ts": {
+      "maxDuration": 60
     }
   },
   "crons": [
