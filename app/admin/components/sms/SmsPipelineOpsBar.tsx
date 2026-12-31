@@ -183,19 +183,22 @@ export function SmsPipelineOpsBar({
         return;
       }
       const remaining = Number(result.remaining ?? 0);
+      const queued = Number(result.queued ?? 0);
+      const failedCount = Number(result.failed ?? 0);
+      const found = Number(result.found ?? count);
       const awbs = (result.processedShipments as string[] | undefined) ?? [];
       const awbSample = awbs.slice(0, 8).join(', ');
       setResultText(
         [
-          `Failed (24 ч): общо ${result.found ?? count}, този път опашка ${result.queued ?? 0}, грешки ${result.failed ?? 0}, остават failed ${remaining}.`,
+          `Failed (24 ч): общо ${found}, този път опашка ${queued}, грешки ${failedCount}, остават failed ${remaining}.`,
           awbSample
             ? `Обработени AWB (най-стари първо): ${awbSample}${awbs.length > 8 ? ` …+${awbs.length - 8}` : ''}.`
             : '',
           'Старият failed запис става cancelled — повторен клик взима следващите, не същите.',
-          remaining > 0 && (result.queued ?? 0) < remaining
-            ? 'Ако остават failed, натисни пак след deploy (или след като gateway изпрати опашката).'
+          remaining > 0 && queued < remaining
+            ? 'Ако остават failed, натисни пак (или след като gateway изпрати опашката).'
             : '',
-          (result.queued ?? 0) > 0
+          queued > 0
             ? 'Стартирай „Синхронизация + изпращане“ за worker.'
             : '',
           result.queueFull ? 'Gateway опашката е пълна.' : '',
