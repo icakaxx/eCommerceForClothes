@@ -216,7 +216,7 @@ export async function listFailedMessagesInWindow(params: { hours?: number; limit
     .gte('created_at', since)
     .not('econt_shipment_id', 'is', null)
     .in('event_type', [...RESENDABLE])
-    .order('created_at', { ascending: false })
+    .order('created_at', { ascending: true })
     .limit(limit);
 
   return {
@@ -250,11 +250,14 @@ export async function resendFailedMessagesInWindow(params: {
   timedOut: boolean;
   queueFull: boolean;
   errors: string[];
+  /** AWB / id processed this run (each source row → cancelled, so next run skips them). */
+  processedShipments: string[];
+  processedMessageIds: string[];
 }> {
   const hours = Math.min(Math.max(params.hours ?? 24, 1), 168);
   const processAll = params.processAll !== false;
 
-  const initial = await listFailedMessagesInWindow({ hours, limit: 200 });
+  const initial = await listFailedMessagesInWindow({ hours, limit: 500 });
   const foundAtStart = initial.count;
   const toProcess = processAll ? initial.items : initial.items.slice(0, Math.min(params.limit ?? 12, 20));
 
@@ -263,6 +266,8 @@ export async function resendFailedMessagesInWindow(params: {
   let queued = 0;
   let failed = 0;
   const errors: string[] = [];
+  const processedShipments: string[] = [];
+  const processedMessageIds: string[] = [];
   let queueFull = false;
   const baseSchedule = Date.now();
 
@@ -271,9 +276,15 @@ export async function resendFailedMessagesInWindow(params: {
     const scheduleAt = new Date(baseSchedule + i * RESEND_QUEUE_SPACING_MS);
     const result = await resendSmsMessageById(row.id, { delivery: 'queue', scheduleAt });
     attempted += 1;
-    if (result.ok && result.queued) queued += 1;
-    else if (result.ok) sent += 1;
-    else {
+    if (result.ok && result.queued) {
+      queued += 1;
+      processedMessageIds.push(row.id);
+      processedShipments.push(row.shipmentNumber ?? row.id);
+    } else if (result.ok) {
+      sent += 1;
+      processedMessageIds.push(row.id);
+      processedShipments.push(row.shipmentNumber ?? row.id);
+    } else {
       failed += 1;
       if (result.queueFull) queueFull = true;
       if (errors.length < 20) errors.push(`${row.shipmentNumber ?? row.id}: ${result.error ?? 'unknown'}`);
@@ -293,5 +304,7 @@ export async function resendFailedMessagesInWindow(params: {
     timedOut: false,
     queueFull,
     errors,
+    processedShipments,
+    processedMessageIds,
   };
 }

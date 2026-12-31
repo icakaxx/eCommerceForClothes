@@ -183,14 +183,22 @@ export function SmsPipelineOpsBar({
         return;
       }
       const remaining = Number(result.remaining ?? 0);
+      const awbs = (result.processedShipments as string[] | undefined) ?? [];
+      const awbSample = awbs.slice(0, 8).join(', ');
       setResultText(
         [
-          `Failed (24 ч): намерени ${result.found ?? count}, опашка ${result.queued ?? 0} (изпращане ~1 на 45 сек), веднага ${result.sent ?? 0}, грешки ${result.failed ?? 0}.`,
-          (result.queued ?? 0) > 0
-            ? 'Стартирай „Синхронизация + изпращане“ или изчакай sms-worker cron.'
+          `Failed (24 ч): общо ${result.found ?? count}, този път опашка ${result.queued ?? 0}, грешки ${result.failed ?? 0}, остават failed ${remaining}.`,
+          awbSample
+            ? `Обработени AWB (най-стари първо): ${awbSample}${awbs.length > 8 ? ` …+${awbs.length - 8}` : ''}.`
             : '',
-          result.queueFull ? 'Gateway опашката е пълна — изчакай телефонът да изпрати pending SMS.' : '',
-          remaining > 0 ? `Остават ${remaining} failed за преизпращане.` : '',
+          'Старият failed запис става cancelled — повторен клик взима следващите, не същите.',
+          remaining > 0 && (result.queued ?? 0) < remaining
+            ? 'Ако остават failed, натисни пак след deploy (или след като gateway изпрати опашката).'
+            : '',
+          (result.queued ?? 0) > 0
+            ? 'Стартирай „Синхронизация + изпращане“ за worker.'
+            : '',
+          result.queueFull ? 'Gateway опашката е пълна.' : '',
           (result.errors as string[] | undefined)?.length
             ? `Детайли: ${(result.errors as string[]).slice(0, 3).join('; ')}`
             : '',
