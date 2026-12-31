@@ -10,14 +10,35 @@ import { isSmsEnvKillSwitchOff } from '@/lib/sms/pipeline';
 import { isInconsistentAmountSms, isLikelyZeroAmountSms } from '@/lib/sms/payment-amounts';
 import type { SmsEventType } from '@/lib/sms/config';
 import { smsGatewayConfig } from '@/lib/sms/config';
+import { isGatewayQueueFull } from '@/lib/sms/gateway-errors';
 
 const RESENDABLE = new Set(['accepted', 'arrived_office', 'dwell_day_1', 'dwell_day_2', 'dwell_day_3']);
 
-export async function resendSmsMessageById(messageId: string): Promise<{
+/** Stagger queued resends so the phone gateway is not flooded (queue limit on device). */
+export const RESEND_QUEUE_SPACING_MS = 45_000;
+
+async function markFailedSuperseded(messageId: string, now: string, note: string) {
+  await supabaseAdmin
+    .from('sms_messages')
+    .update({
+      status: 'cancelled',
+      provider_error: note,
+      updated_at: now,
+    })
+    .eq('id', messageId)
+    .eq('status', 'failed');
+}
+
+export async function resendSmsMessageById(
+  messageId: string,
+  opts?: { delivery?: 'immediate' | 'queue'; scheduleAt?: Date }
+): Promise<{
   ok: boolean;
   error?: string;
   newMessageId?: string;
   renderedPreview?: string;
+  queued?: boolean;
+  queueFull?: boolean;
 }> {
   if (isSmsEnvKillSwitchOff()) {
     return { ok: false, error: 'SMS_ENABLED е изключен на сървъра.' };
@@ -59,6 +80,9 @@ export async function resendSmsMessageById(messageId: string): Promise<{
   const dedupKey = `resend:${messageId}:${Date.now()}`;
   const mode = original.mode === 'test' ? 'test' : 'production';
 
+  const delivery = opts?.delivery ?? 'immediate';
+  const scheduleAt = opts?.scheduleAt ?? new Date();
+
   const enq = await enqueueSmsMessage({
     dedupKey,
     recipientCycleId: original.recipient_cycle_id ? String(original.recipient_cycle_id) : null,
@@ -76,10 +100,18 @@ export async function resendSmsMessageById(messageId: string): Promise<{
       codAmount: ctx.codAmount,
       totalDue: ctx.totalDue,
     },
+    scheduledAt: scheduleAt.toISOString(),
   });
 
   if (!enq.id) {
     return { ok: false, error: 'Дублиран опит за преизпращане.' };
+  }
+
+  const now = new Date().toISOString();
+
+  if (delivery === 'queue') {
+    await markFailedSuperseded(messageId, now, 'admin_resend_queued');
+    return { ok: true, newMessageId: enq.id, renderedPreview: body, queued: true };
   }
 
   const gatewayId = randomUUID();
@@ -90,7 +122,6 @@ export async function resendSmsMessageById(messageId: string): Promise<{
     ttlSeconds: 3600,
   });
 
-  const now = new Date().toISOString();
   const cfg = smsGatewayConfig();
   await supabaseAdmin
     .from('sms_messages')
@@ -112,11 +143,19 @@ export async function resendSmsMessageById(messageId: string): Promise<{
       provider_state: send.state ?? 'Pending',
       detail: { resendOf: messageId },
     });
+    await markFailedSuperseded(messageId, now, 'admin_resend_superseded');
   }
 
+  const queueFull = !send.ok && isGatewayQueueFull(send.error);
   return send.ok
     ? { ok: true, newMessageId: enq.id, renderedPreview: body }
-    : { ok: false, error: send.error ?? 'Gateway грешка.', newMessageId: enq.id, renderedPreview: body };
+    : {
+        ok: false,
+        error: send.error ?? 'Gateway грешка.',
+        newMessageId: enq.id,
+        renderedPreview: body,
+        queueFull,
+      };
 }
 
 export async function resendZeroAmountMessages(params: {
@@ -170,9 +209,9 @@ export async function listFailedMessagesInWindow(params: { hours?: number; limit
   const limit = Math.min(params.limit ?? 50, 100);
   const since = new Date(Date.now() - hours * 3_600_000).toISOString();
 
-  const { data: rows } = await supabaseAdmin
+  const { data: rows, count } = await supabaseAdmin
     .from('sms_messages')
-    .select('id, event_type, phone_e164, shipment_number, provider_error, created_at')
+    .select('id, event_type, phone_e164, shipment_number, provider_error, created_at', { count: 'exact' })
     .eq('status', 'failed')
     .gte('created_at', since)
     .not('econt_shipment_id', 'is', null)
@@ -182,7 +221,7 @@ export async function listFailedMessagesInWindow(params: { hours?: number; limit
 
   return {
     hours,
-    count: rows?.length ?? 0,
+    count: count ?? rows?.length ?? 0,
     items: (rows ?? []).map((r) => ({
       id: String(r.id),
       eventType: String(r.event_type),
@@ -196,39 +235,63 @@ export async function listFailedMessagesInWindow(params: { hours?: number; limit
 
 export async function resendFailedMessagesInWindow(params: {
   hours?: number;
+  /** If true (default), keep resending until none left or Vercel-safe deadline. */
+  processAll?: boolean;
+  /** Single batch size when processAll is false. */
   limit?: number;
 }): Promise<{
   hours: number;
   found: number;
   attempted: number;
   sent: number;
+  queued: number;
   failed: number;
+  remaining: number;
+  timedOut: boolean;
+  queueFull: boolean;
   errors: string[];
 }> {
   const hours = Math.min(Math.max(params.hours ?? 24, 1), 168);
-  const limit = Math.min(params.limit ?? 12, 15);
-  const preview = await listFailedMessagesInWindow({ hours, limit });
-  const candidates = preview.items.slice(0, limit);
+  const processAll = params.processAll !== false;
 
+  const initial = await listFailedMessagesInWindow({ hours, limit: 200 });
+  const foundAtStart = initial.count;
+  const toProcess = processAll ? initial.items : initial.items.slice(0, Math.min(params.limit ?? 12, 20));
+
+  let attempted = 0;
   let sent = 0;
+  let queued = 0;
   let failed = 0;
   const errors: string[] = [];
+  let queueFull = false;
+  const baseSchedule = Date.now();
 
-  for (const row of candidates) {
-    const result = await resendSmsMessageById(row.id);
-    if (result.ok) sent += 1;
+  for (let i = 0; i < toProcess.length; i++) {
+    const row = toProcess[i];
+    const scheduleAt = new Date(baseSchedule + i * RESEND_QUEUE_SPACING_MS);
+    const result = await resendSmsMessageById(row.id, { delivery: 'queue', scheduleAt });
+    attempted += 1;
+    if (result.ok && result.queued) queued += 1;
+    else if (result.ok) sent += 1;
     else {
       failed += 1;
-      errors.push(`${row.shipmentNumber ?? row.id}: ${result.error ?? 'unknown'}`);
+      if (result.queueFull) queueFull = true;
+      if (errors.length < 20) errors.push(`${row.shipmentNumber ?? row.id}: ${result.error ?? 'unknown'}`);
     }
   }
 
+  const remaining = (await listFailedMessagesInWindow({ hours, limit: 1 })).count;
+
   return {
     hours,
-    found: preview.count,
-    attempted: candidates.length,
+    found: foundAtStart,
+    attempted,
     sent,
+    queued,
     failed,
+    remaining,
+    timedOut: false,
+    queueFull,
     errors,
   };
 }

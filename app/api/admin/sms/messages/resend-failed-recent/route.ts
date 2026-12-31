@@ -29,15 +29,15 @@ export async function POST(request: NextRequest) {
   return withAdminAuth(request, async (_admin, requestId) => {
     try {
       let hours = 24;
-      let limit = 12;
+      let processAll = true;
       try {
         const body = await request.json();
         if (typeof body?.hours === 'number') hours = body.hours;
-        if (typeof body?.limit === 'number') limit = body.limit;
+        if (body?.processAll === false) processAll = false;
       } catch {
         /* empty */
       }
-      const result = await resendFailedMessagesInWindow({ hours, limit });
+      const result = await resendFailedMessagesInWindow({ hours, processAll });
       return NextResponse.json({ success: true, ...result, requestId });
     } catch (err) {
       return structuredAdminErrorResponse({

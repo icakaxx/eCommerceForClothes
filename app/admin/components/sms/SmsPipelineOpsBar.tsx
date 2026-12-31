@@ -171,20 +171,26 @@ export function SmsPipelineOpsBar({
         setResultText('Няма failed SMS с пратка през последните 24 часа.');
         return;
       }
-      setPhase(`Преизпращане (до 12 от ${count})…`);
+      setPhase(`Преизпращане на всички failed (${count})…`);
       const postRes = await fetch('/api/admin/sms/messages/resend-failed-recent', {
         method: 'POST',
         headers,
-        body: JSON.stringify({ hours: 24, limit: 12 }),
+        body: JSON.stringify({ hours: 24, processAll: true }),
       });
       const result = await readOpsResponse(postRes);
       if (!result.success) {
         setErrorText(String(result.message ?? 'Неуспешно преизпращане.'));
         return;
       }
+      const remaining = Number(result.remaining ?? 0);
       setResultText(
         [
-          `Failed (24 ч): намерени ${result.found ?? count}, опит ${result.attempted ?? 0}, изпратени ${result.sent ?? 0}, грешки ${result.failed ?? 0}.`,
+          `Failed (24 ч): намерени ${result.found ?? count}, опашка ${result.queued ?? 0} (изпращане ~1 на 45 сек), веднага ${result.sent ?? 0}, грешки ${result.failed ?? 0}.`,
+          (result.queued ?? 0) > 0
+            ? 'Стартирай „Синхронизация + изпращане“ или изчакай sms-worker cron.'
+            : '',
+          result.queueFull ? 'Gateway опашката е пълна — изчакай телефонът да изпрати pending SMS.' : '',
+          remaining > 0 ? `Остават ${remaining} failed за преизпращане.` : '',
           (result.errors as string[] | undefined)?.length
             ? `Детайли: ${(result.errors as string[]).slice(0, 3).join('; ')}`
             : '',

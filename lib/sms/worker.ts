@@ -12,6 +12,7 @@ import {
   refreshShipmentsForMessages,
   validateMessageBeforeSend,
 } from '@/lib/sms/pre-send-validate';
+import { GATEWAY_QUEUE_RETRY_MS, isGatewayQueueFull } from '@/lib/sms/gateway-errors';
 
 async function recordStatus(messageId: string, source: string, state: string, detail: Record<string, unknown>) {
   await supabaseAdmin.from('sms_status_history').insert({
@@ -93,7 +94,7 @@ export async function runSmsWorker(): Promise<{
     };
   }
 
-  claimed = await claimDueMessages(20);
+  claimed = await claimDueMessages(6);
   const shipmentIds = [
     ...new Set(
       claimed
@@ -124,7 +125,8 @@ export async function runSmsWorker(): Promise<{
   let skipped = 0;
   const cfg = smsGatewayConfig();
 
-  for (const msg of claimed) {
+  for (let claimIdx = 0; claimIdx < claimed.length; claimIdx++) {
+    const msg = claimed[claimIdx];
     const id = String(msg.id);
     const mode = String(msg.mode ?? 'production');
 
@@ -163,6 +165,21 @@ export async function runSmsWorker(): Promise<{
 
     const now = new Date().toISOString();
     if (!sendResult.ok) {
+      const queueFull = isGatewayQueueFull(sendResult.error);
+      if (queueFull) {
+        const retryAt = new Date(Date.now() + GATEWAY_QUEUE_RETRY_MS).toISOString();
+        await deferMessage(id, 'gateway_queue_full', retryAt);
+        deferred += 1;
+        for (let j = claimIdx + 1; j < claimed.length; j++) {
+          await deferMessage(
+            String(claimed[j].id),
+            'gateway_queue_full',
+            new Date(Date.now() + GATEWAY_QUEUE_RETRY_MS).toISOString()
+          );
+          deferred += 1;
+        }
+        break;
+      }
       await supabaseAdmin
         .from('sms_messages')
         .update({
@@ -197,6 +214,7 @@ export async function runSmsWorker(): Promise<{
       sim: cfg.simNumber,
     });
     sent += 1;
+    await new Promise((r) => setTimeout(r, 2500));
   }
 
   if (!isSmsEnvKillSwitchOff()) {
